@@ -174,7 +174,7 @@ const bytes::Bytes kUserspaceChecksumBytes{0x12, 0x34};
 
 // The ROM image every write test writes: kTopRegionEnd bytes, 0x00 below
 // kTopRegionStart and 0xEE above it. The distinctive top-region fill is what
-// makes the bootstrap comparison observable -- an ECU that reports 0xEE
+// makes the top-region comparison observable -- an ECU that reports 0xEE
 // matches, one that reports 0xFF (erased flash) does not.
 //
 // The userspace window additionally opens with 18 * 0xFF followed by 0x46,
@@ -286,7 +286,7 @@ void ScriptFlashRead(ScriptedCanFlashTransport& transport, std::uint32_t start, 
 // Scripts a single ReadMemoryByAddress chunk at `addr`, replying with
 // `chunk_len` bytes of `fill`. Used where the caller wants exactly one
 // chunk on the wire instead of scriptFlashRead's full-range sweep -- e.g.
-// to prove top_region_matches() stops issuing reads at the first mismatch.
+// to prove the comparison stops issuing reads at the first mismatch.
 void ScriptFlashReadChunk(ScriptedCanFlashTransport& transport, std::uint32_t addr, bytes::Byte chunk_len,
                           bytes::Byte fill)
 {
@@ -374,7 +374,7 @@ void ScriptUploadFrames(ScriptedCanFlashTransport& transport, std::uint32_t star
 // both the value and the order of its two halves -- instead of one recomputed
 // the way the implementation does.
 void ScriptCrcCommit(ScriptedCanFlashTransport& transport, std::uint32_t start, bytes::ByteView data,
-                     std::optional<bytes::Bytes> crc_bytes = std::nullopt)
+                     std::optional<bytes::Bytes> crc_bytes = std::nullopt, bool sum_only = false)
 {
     const auto section = transport.Section("crc commit");
     transport.Exchange(Request(mitsu_colt_can::BuildRequestDownload(mitsu_colt_can::kCrcTransferAddress,
@@ -387,7 +387,9 @@ void ScriptCrcCommit(ScriptedCanFlashTransport& transport, std::uint32_t start, 
 
     // [echo][status=0], the routine-id echo plus the CRC-match status byte
     // (colt_commented.S ~0x5aa0-0x5ad4); the executor now checks the latter.
-    transport.Exchange(Request(mitsu_colt_can::BuildRoutineCheckCrc(start)), Response({0x71, 0xe1, 0x00}));
+    const auto check =
+        sum_only ? mitsu_colt_can::BuildRoutineCheckBlockSum() : mitsu_colt_can::BuildRoutineCheckCrc(start);
+    transport.Exchange(Request(check), Response({0x71, 0xe1, 0x00}));
 }
 
 // Scripts one upload_and_commit(start, data): RequestDownload, the
@@ -446,6 +448,17 @@ void ScriptWriteThroughEraseRoutineCrcCheck(ScriptedCanFlashTransport& transport
     transport.Exchange(Request(mitsu_colt_can::BuildRoutineCheckCrc(mitsu_colt_can::kEraseRoutineRamAddr)));
 }
 
+// Scripts a write whose top region differs, up to the reflash unlock. The ECU
+// reports 0xFF from the very first chunk, so the comparison stops there.
+void ScriptTopChangedThroughRoutineUploads(ScriptedCanFlashTransport& transport)
+{
+    const auto section = transport.Section("top changed through routine uploads");
+    ScriptBootloadHandshake(transport);
+    ScriptFlashReadChunk(transport, mitsu_colt_can::kTopRegionStart, mitsu_colt_can::kFlashReadBlockSize, 0xFF);
+    ScriptUploadAndCommit(transport, mitsu_colt_can::kEraseRoutineRamAddr, mitsu_colt_can::kEraseCombinedRoutine);
+    ScriptUploadAndCommit(transport, mitsu_colt_can::kWriteRoutineRamAddr, mitsu_colt_can::kWriteTopRoutine);
+}
+
 // The userspace slice of `rom` the write path must transfer.
 bytes::ByteView UserspaceOf(const bytes::Bytes& rom)
 {
@@ -453,10 +466,29 @@ bytes::ByteView UserspaceOf(const bytes::Bytes& rom)
                            mitsu_colt_can::kUserspaceEnd - mitsu_colt_can::kUserspaceStart);
 }
 
-// The top-region slice of `rom` the bootstrap must write and verify.
+// The top-region slice of `rom`.
 bytes::ByteView TopRegionOf(const bytes::Bytes& rom)
 {
     return bytes::ByteView(rom.data() + mitsu_colt_can::kTopRegionStart, mitsu_colt_can::kTopRegionLength);
+}
+
+// Scripts the top-region write. It goes out at kUserspaceStart, because
+// kWriteTopRoutine adds the offset, and is committed on the block sum alone.
+void ScriptTopRegionWrite(ScriptedCanFlashTransport& transport, const bytes::Bytes& rom)
+{
+    const auto section = transport.Section("top region write");
+    ScriptUploadFrames(transport, mitsu_colt_can::kUserspaceStart, TopRegionOf(rom));
+    ScriptCrcCommit(transport, mitsu_colt_can::kUserspaceStart, TopRegionOf(rom), std::nullopt, true);
+}
+
+// Scripts everything after the erase of a write whose top region differs.
+void ScriptTopAndUserspaceWrite(ScriptedCanFlashTransport& transport, const bytes::Bytes& rom)
+{
+    const auto section = transport.Section("top and userspace write");
+    ScriptTopRegionWrite(transport, rom);
+    ScriptUploadAndCommit(transport, mitsu_colt_can::kWriteRoutineRamAddr, mitsu_colt_can::kWritePageRoutine);
+    ScriptUploadAndCommit(transport, mitsu_colt_can::kUserspaceStart, UserspaceOf(rom), kUserspaceChecksumBytes);
+    ScriptFlashReadData(transport, mitsu_colt_can::kUserspaceStart, UserspaceOf(rom));
 }
 
 TEST(MitsuColtM32rCanExecutor, TransportSetupReturnsThePlansWireParameters)
@@ -841,10 +873,6 @@ TEST(MitsuColtM32rCanExecutor, WriteBoundsTheDefaultProtocolTo384KiB)
     ASSERT_THAT(executor.Execute(*plan, transport, clock, cancellation, events), fastecu::testing::IsOk());
     EXPECT_TRUE(transport.ScriptConsumed());
     EXPECT_THAT(events.logs, Not(Contains(Pair(LogLevel::kInfo, "Checking top 128KB (0x60000-0x80000)..."))));
-    EXPECT_THAT(events.logs,
-                Not(Contains(Pair(LogLevel::kInfo, "Uploading erase redirect routine to RAM 0x805568..."))));
-    EXPECT_THAT(events.logs,
-                Not(Contains(Pair(LogLevel::kInfo, "Uploading write redirect routine to RAM 0x8054ac..."))));
     EXPECT_THAT(events.logs, Contains(Pair(LogLevel::kInfo, "Writing ROM userspace 0x8000-0x60000...")));
     std::vector<std::string> entered;
     for (const auto& event : events.phase_progress_calls)
@@ -854,11 +882,11 @@ TEST(MitsuColtM32rCanExecutor, WriteBoundsTheDefaultProtocolTo384KiB)
             entered.push_back(event.phase_name);
         }
     }
-    EXPECT_THAT(entered, testing::ElementsAre("Connect", "Prepare userspace", "Erase userspace", "Write userspace",
-                                              "Verify userspace"));
+    EXPECT_THAT(entered,
+                testing::ElementsAre("Connect", "Prepare flash", "Erase flash", "Write flash", "Verify userspace"));
 }
 
-TEST(MitsuColtM32rCanExecutor, WriteSkipsBootstrapWhenTheTopRegionAlreadyMatches)
+TEST(MitsuColtM32rCanExecutor, WriteLeavesTheTopRegionAloneWhenItAlreadyMatches)
 {
     ScriptedCanFlashTransport transport;
     FakeClock clock;
@@ -885,16 +913,13 @@ TEST(MitsuColtM32rCanExecutor, WriteSkipsBootstrapWhenTheTopRegionAlreadyMatches
     EXPECT_TRUE(transport.ScriptConsumed());
     // Lifecycle is owned by BoundAttempt::run(), not this executor body.
     EXPECT_EQ(transport.close_call_count, 0);
-    EXPECT_THAT(events.logs, Contains(Pair(LogLevel::kInfo, "Top 128KB already matches, no bootstrap needed")));
-    EXPECT_THAT(events.logs, Contains(Pair(LogLevel::kInfo, "Erase page uploaded")));
-    EXPECT_THAT(events.logs, Contains(Pair(LogLevel::kInfo, "Write page uploaded")));
-    EXPECT_THAT(events.logs, Contains(Pair(LogLevel::kInfo, "Userspace flash erased")));
+    EXPECT_THAT(events.logs, Contains(Pair(LogLevel::kInfo, "Top 128KB already matches, leaving it alone")));
+    EXPECT_THAT(events.logs, Contains(Pair(LogLevel::kInfo, "Flash erased")));
     EXPECT_THAT(events.logs, Contains(Pair(LogLevel::kInfo, "Writing ROM userspace 0x8000-0x60000...")));
     EXPECT_THAT(events.logs, Contains(Pair(LogLevel::kInfo, "Userspace flash written")));
     EXPECT_THAT(events.logs, Contains(Pair(LogLevel::kInfo, "Userspace flash verified")));
     EXPECT_THAT(events.phase_progress_calls, Each(testing::Field(&fastecu::RecordedPhaseProgress::phase_count, 6)));
-    // Nothing from the bootstrap arm ran.
-    EXPECT_THAT(events.logs, Not(Contains(Pair(LogLevel::kInfo, "Top 128KB written via redirect"))));
+    EXPECT_THAT(events.logs, Not(Contains(Pair(LogLevel::kInfo, "Top 128KB written"))));
     EXPECT_EQ(result->operation, FlashOperation::kWrite);
     EXPECT_THAT(result->read_bytes, Eq(std::nullopt));
     std::vector<std::string> entered;
@@ -905,8 +930,8 @@ TEST(MitsuColtM32rCanExecutor, WriteSkipsBootstrapWhenTheTopRegionAlreadyMatches
             entered.push_back(event.phase_name);
         }
     }
-    EXPECT_THAT(entered, testing::ElementsAre("Connect", "Ensure top region", "Prepare userspace", "Erase userspace",
-                                              "Write userspace", "Verify userspace"));
+    EXPECT_THAT(entered, testing::ElementsAre("Connect", "Compare top region", "Prepare flash", "Erase flash",
+                                              "Write flash", "Verify userspace"));
     EXPECT_THAT(events.phase_progress_calls, Each(testing::Field(&fastecu::RecordedPhaseProgress::phase_count, 6)));
 }
 
@@ -937,87 +962,81 @@ struct MitsuColtM32rCanWriteExecutor : ::testing::Test
     const fastecu::flash::FlashPlan plan;
 };
 
-TEST_F(MitsuColtM32rCanWriteExecutor, WriteRunsTheBootstrapWhenTheTopRegionDiffers)
+TEST_F(MitsuColtM32rCanWriteExecutor, WriteErasesOnceWhenTheTopRegionDiffers)
 {
-    ScriptBootloadHandshake(transport);
-    // ECU reports 0xFF from the very first chunk: mismatch, so the
-    // bootstrap runs. top_region_matches() stops at that first chunk rather
-    // than reading the full 128KB before comparing.
-    ScriptFlashReadChunk(transport, mitsu_colt_can::kTopRegionStart, mitsu_colt_can::kFlashReadBlockSize, 0xFF);
-    ScriptFlashReadData(transport, mitsu_colt_can::kUserspaceStart, TopRegionOf(rom));
-    ScriptUploadAndCommit(transport, mitsu_colt_can::kEraseRoutineRamAddr, mitsu_colt_can::kEraseRedirectRoutine);
-    ScriptUploadAndCommit(transport, mitsu_colt_can::kWriteRoutineRamAddr, mitsu_colt_can::kWriteRedirectRoutine);
+    transport.WatchWrite(Request(mitsu_colt_can::BuildRoutineErase()));
+    ScriptTopChangedThroughRoutineUploads(transport);
     ScriptUnlockAndErase(transport);
-    // The carrier address is kUserspaceStart, not kTopRegionStart: the redirect
-    // routines add the +0x058000 offset themselves.
-    ScriptUploadAndCommit(transport, mitsu_colt_can::kUserspaceStart, TopRegionOf(rom));
-    // Verify read-back returns what was written.
-    ScriptFlashRead(transport, mitsu_colt_can::kTopRegionStart, mitsu_colt_can::kTopRegionLength, 0xEE);
-    // Then the ordinary write proceeds.
-    ScriptUploadAndCommit(transport, mitsu_colt_can::kEraseRoutineRamAddr, mitsu_colt_can::kErasePageRoutine);
-    ScriptUploadAndCommit(transport, mitsu_colt_can::kWriteRoutineRamAddr, mitsu_colt_can::kWritePageRoutine);
-    ScriptUnlockAndErase(transport);
-    ScriptUploadAndCommit(transport, mitsu_colt_can::kUserspaceStart, UserspaceOf(rom));
-    ScriptFlashReadData(transport, mitsu_colt_can::kUserspaceStart, UserspaceOf(rom));
+    ScriptTopAndUserspaceWrite(transport, rom);
 
     ASSERT_THAT(executor.Execute(plan, transport, clock, cancellation, events), fastecu::testing::IsOk());
     EXPECT_TRUE(transport.ScriptConsumed());
-    EXPECT_THAT(events.logs,
-                Contains(Pair(LogLevel::kInfo, "Top 128KB mismatch, bootstrapping via redirect routines...")));
-    EXPECT_THAT(events.logs, Contains(Pair(LogLevel::kInfo, "Uploading erase redirect routine to RAM 0x805568...")));
-    EXPECT_THAT(events.logs, Contains(Pair(LogLevel::kInfo, "Uploading write redirect routine to RAM 0x8054ac...")));
-    EXPECT_THAT(events.logs, Contains(Pair(LogLevel::kInfo, "Carrier window erased")));
-    EXPECT_THAT(events.logs, Contains(Pair(LogLevel::kInfo, "Top 128KB written via redirect")));
-    EXPECT_THAT(events.logs, Contains(Pair(LogLevel::kInfo, "Top 128KB verified")));
-    EXPECT_THAT(events.logs, Contains(Pair(LogLevel::kInfo, "Userspace flash written")));
+    EXPECT_EQ(transport.WatchedWriteAttempts(), 1U);
+    EXPECT_THAT(events.logs, Contains(Pair(LogLevel::kInfo, "Top 128KB differs, it will be erased and written")));
+    EXPECT_THAT(events.logs, Contains(Pair(LogLevel::kInfo, "Writing top 128KB 0x60000-0x80000...")));
+    EXPECT_THAT(events.logs, Contains(Pair(LogLevel::kInfo, "Top 128KB written")));
     EXPECT_THAT(events.logs, Contains(Pair(LogLevel::kInfo, "Userspace flash verified")));
+
+    // One write phase covers both regions, and userspace continues where the
+    // top region stopped.
+    int last_done = 0;
+    for (const auto& event : events.phase_progress_calls)
+    {
+        SCOPED_TRACE(::testing::Message() << event.phase_name << ' ' << event.done);
+        if (event.phase_name == "Write flash")
+        {
+            EXPECT_EQ(event.total, 0x78000 + 1);
+            EXPECT_GE(event.done, last_done);
+            last_done = event.done;
+        }
+    }
+    EXPECT_EQ(last_done, 0x78000 + 1);
 }
 
-TEST_F(MitsuColtM32rCanWriteExecutor, WriteRefusesRedirectBootstrapWhenTheCarrierDoesNotMatchTheDesiredTopPayload)
+TEST_F(MitsuColtM32rCanWriteExecutor, WriteStopsBeforeUserspaceWhenTheTopRegionSumIsRejected)
 {
-    ScriptBootloadHandshake(transport);
-    ScriptFlashReadChunk(transport, mitsu_colt_can::kTopRegionStart, mitsu_colt_can::kFlashReadBlockSize, 0xFF);
-    ScriptFlashRead(transport, mitsu_colt_can::kUserspaceStart, 3 * mitsu_colt_can::kFlashReadBlockSize, 0xEE);
-    ScriptFlashReadChunk(transport, mitsu_colt_can::kUserspaceStart + 3 * mitsu_colt_can::kFlashReadBlockSize,
-                         mitsu_colt_can::kFlashReadBlockSize, 0xFF);
+    transport.WatchWrite(Request(mitsu_colt_can::BuildRequestDownload(0x8000, 0x58000)));
+    ScriptTopChangedThroughRoutineUploads(transport);
+    ScriptUnlockAndErase(transport);
+    ScriptUploadFrames(transport, mitsu_colt_can::kUserspaceStart, TopRegionOf(rom));
+    transport.Exchange(Request(mitsu_colt_can::BuildRequestDownload(mitsu_colt_can::kCrcTransferAddress,
+                                                                    mitsu_colt_can::kCrcTransferSize)),
+                       Response({0x74}));
+    const auto crc_data = bytes::ComposeBe(mitsu_colt_can::Checksum(TopRegionOf(rom)));
+    transport.Exchange(Request(mitsu_colt_can::BuildTransferDataFrames(crc_data).front()), Response({0x76}));
+    transport.Exchange(Request(mitsu_colt_can::BuildRoutineCheckBlockSum()), Response({0x71, 0xe1, 0x01}));
 
-    const auto result = executor.Execute(plan, transport, clock, cancellation, events);
-
-    ASSERT_THAT(result, fastecu::testing::IsErrWith(ErrorKind::kInvalidConfig,
-                                                    HasSubstr("carrier window does not match desired top payload")));
+    ASSERT_THAT(executor.Execute(plan, transport, clock, cancellation, events),
+                fastecu::testing::IsErr(ErrorKind::kBadResponse));
     EXPECT_TRUE(transport.ScriptConsumed());
-    EXPECT_THAT(events.logs,
-                Contains(Pair(LogLevel::kError, "Carrier window 0x8000-0x27fff does not match desired top payload; "
-                                                "refusing redirect bootstrap")));
-    EXPECT_THAT(events.logs,
-                Not(Contains(Pair(LogLevel::kInfo, "Uploading erase redirect routine to RAM 0x805568..."))));
-    EXPECT_THAT(events.logs, Not(Contains(Pair(LogLevel::kInfo, "Carrier window erased"))));
+    EXPECT_EQ(transport.WatchedWriteAttempts(), 0U);
+    EXPECT_THAT(events.logs, Contains(Pair(LogLevel::kError, "Top 128KB write failed")));
 }
 
-TEST_F(MitsuColtM32rCanWriteExecutor, WritePropagatesACarrierReadFailureBeforeRedirectHelpers)
+TEST_F(MitsuColtM32rCanWriteExecutor, WriteStopsBeforeUserspaceWhenTheStockWriteRoutineIsRejected)
 {
-    ScriptBootloadHandshake(transport);
-    ScriptFlashReadChunk(transport, mitsu_colt_can::kTopRegionStart, mitsu_colt_can::kFlashReadBlockSize, 0xFF);
-    transport.Exchange(Request(mitsu_colt_can::BuildReadMemoryByAddress(
-        mitsu_colt_can::kUserspaceStart, static_cast<bytes::Byte>(mitsu_colt_can::kFlashReadBlockSize))));
-    transport.QueueError(ErrorKind::kDisconnected, "carrier read disconnected");
+    transport.WatchWrite(Request(mitsu_colt_can::BuildRequestDownload(0x8000, 0x58000)));
+    ScriptTopChangedThroughRoutineUploads(transport);
+    ScriptUnlockAndErase(transport);
+    ScriptTopRegionWrite(transport, rom);
+    // With kWriteTopRoutine still in RAM, userspace would land on the top
+    // region that was just written.
+    transport.Exchange(Request(mitsu_colt_can::BuildRequestDownload(
+                           mitsu_colt_can::kWriteRoutineRamAddr,
+                           static_cast<std::uint32_t>(std::size(mitsu_colt_can::kWritePageRoutine)))),
+                       Response({0x7f, 0x34, 0x22}));
 
-    const auto result = executor.Execute(plan, transport, clock, cancellation, events);
-
-    ASSERT_THAT(result,
-                fastecu::testing::IsErrWith(ErrorKind::kDisconnected, ::testing::Eq("carrier read disconnected")));
+    ASSERT_THAT(executor.Execute(plan, transport, clock, cancellation, events),
+                fastecu::testing::IsErr(ErrorKind::kBadResponse));
     EXPECT_TRUE(transport.ScriptConsumed());
-    EXPECT_THAT(events.logs,
-                Contains(Pair(LogLevel::kError, "the flash read at 0x8000 rejected: carrier read disconnected")));
-    EXPECT_THAT(events.logs,
-                Not(Contains(Pair(LogLevel::kInfo, "Uploading erase redirect routine to RAM 0x805568..."))));
-    EXPECT_THAT(events.logs, Not(Contains(Pair(LogLevel::kInfo, "Carrier window erased"))));
+    EXPECT_EQ(transport.WatchedWriteAttempts(), 0U);
+    EXPECT_THAT(events.logs, Contains(Pair(LogLevel::kError, "Uploading the write routine failed")));
 }
 
 TEST(MitsuColtM32rCanExecutor, WriteStopsReadingTheTopRegionAtTheFirstMismatchedChunk)
 {
-    // Unlike WriteRunsTheBootstrapWhenTheTopRegionDiffers (whose ECU
-    // mismatches from byte 0), this proves top_region_matches() keeps
+    // Unlike WriteErasesOnceWhenTheTopRegionDiffers (whose ECU
+    // mismatches from byte 0), this proves the comparison keeps
     // comparing chunk by chunk -- several chunks in a row can match before
     // the divergence is found, and reading still stops there rather than
     // continuing to the end of the 128KB region.
@@ -1036,26 +1055,16 @@ TEST(MitsuColtM32rCanExecutor, WriteStopsReadingTheTopRegionAtTheFirstMismatched
     ScriptFlashRead(transport, mitsu_colt_can::kTopRegionStart, 3 * mitsu_colt_can::kFlashReadBlockSize, 0xEE);
     ScriptFlashReadChunk(transport, mitsu_colt_can::kTopRegionStart + 3 * mitsu_colt_can::kFlashReadBlockSize,
                          mitsu_colt_can::kFlashReadBlockSize, 0xFF);
-    // A further top-region read past the 4th chunk here would fail the
-    // transport's own unexpected-write assertion -- that is what proves the
-    // early exit. The next scripted read is the carrier precondition check at
-    // kUserspaceStart, a different address.
-    ScriptFlashReadData(transport, mitsu_colt_can::kUserspaceStart, TopRegionOf(rom));
-    ScriptUploadAndCommit(transport, mitsu_colt_can::kEraseRoutineRamAddr, mitsu_colt_can::kEraseRedirectRoutine);
-    ScriptUploadAndCommit(transport, mitsu_colt_can::kWriteRoutineRamAddr, mitsu_colt_can::kWriteRedirectRoutine);
+    // A further read here would fail the transport's own unexpected-write
+    // assertion -- that is what proves the early exit.
+    ScriptUploadAndCommit(transport, mitsu_colt_can::kEraseRoutineRamAddr, mitsu_colt_can::kEraseCombinedRoutine);
+    ScriptUploadAndCommit(transport, mitsu_colt_can::kWriteRoutineRamAddr, mitsu_colt_can::kWriteTopRoutine);
     ScriptUnlockAndErase(transport);
-    ScriptUploadAndCommit(transport, mitsu_colt_can::kUserspaceStart, TopRegionOf(rom));
-    ScriptFlashRead(transport, mitsu_colt_can::kTopRegionStart, mitsu_colt_can::kTopRegionLength, 0xEE);
-    ScriptUploadAndCommit(transport, mitsu_colt_can::kEraseRoutineRamAddr, mitsu_colt_can::kErasePageRoutine);
-    ScriptUploadAndCommit(transport, mitsu_colt_can::kWriteRoutineRamAddr, mitsu_colt_can::kWritePageRoutine);
-    ScriptUnlockAndErase(transport);
-    ScriptUploadAndCommit(transport, mitsu_colt_can::kUserspaceStart, UserspaceOf(rom));
-    ScriptFlashReadData(transport, mitsu_colt_can::kUserspaceStart, UserspaceOf(rom));
+    ScriptTopAndUserspaceWrite(transport, rom);
 
     ASSERT_THAT(executor.Execute(*plan, transport, clock, cancellation, events), fastecu::testing::IsOk());
     EXPECT_TRUE(transport.ScriptConsumed());
-    EXPECT_THAT(events.logs,
-                Contains(Pair(LogLevel::kInfo, "Top 128KB mismatch, bootstrapping via redirect routines...")));
+    EXPECT_THAT(events.logs, Contains(Pair(LogLevel::kInfo, "Top 128KB differs, it will be erased and written")));
 }
 
 TEST_F(MitsuColtM32rCanWriteExecutor, WriteFailsWhenTheUserspaceVerifyMismatches)
@@ -1070,30 +1079,6 @@ TEST_F(MitsuColtM32rCanWriteExecutor, WriteFailsWhenTheUserspaceVerifyMismatches
                 fastecu::testing::IsErr(ErrorKind::kBadResponse));
     EXPECT_TRUE(transport.ScriptConsumed());
     EXPECT_THAT(events.logs, Contains(Pair(LogLevel::kError, "Userspace verify failed after write")));
-}
-
-TEST_F(MitsuColtM32rCanWriteExecutor, WriteFailsWhenTheTopRegionVerifyMismatches)
-{
-    ScriptBootloadHandshake(transport);
-    // ECU reports 0xFF from the very first chunk: mismatch. See
-    // WriteRunsTheBootstrapWhenTheTopRegionDiffers for why only one chunk is
-    // scripted for this initial check (the second scriptFlashRead below, after
-    // the write, is the full post-write verify read and is unaffected).
-    ScriptFlashReadChunk(transport, mitsu_colt_can::kTopRegionStart, mitsu_colt_can::kFlashReadBlockSize, 0xFF);
-    ScriptFlashReadData(transport, mitsu_colt_can::kUserspaceStart, TopRegionOf(rom));
-    ScriptUploadAndCommit(transport, mitsu_colt_can::kEraseRoutineRamAddr, mitsu_colt_can::kEraseRedirectRoutine);
-    ScriptUploadAndCommit(transport, mitsu_colt_can::kWriteRoutineRamAddr, mitsu_colt_can::kWriteRedirectRoutine);
-    ScriptUnlockAndErase(transport);
-    ScriptUploadAndCommit(transport, mitsu_colt_can::kUserspaceStart, TopRegionOf(rom));
-    // Verify read-back still reports 0xFF: the write did not take.
-    ScriptFlashRead(transport, mitsu_colt_can::kTopRegionStart, mitsu_colt_can::kTopRegionLength, 0xFF);
-
-    ASSERT_THAT(executor.Execute(plan, transport, clock, cancellation, events),
-                fastecu::testing::IsErr(ErrorKind::kBadResponse));
-    EXPECT_TRUE(transport.ScriptConsumed());
-    EXPECT_THAT(events.logs, Contains(Pair(LogLevel::kError, "Top 128KB verify failed after redirect write")));
-    // The main write never starts.
-    EXPECT_THAT(events.logs, Not(Contains(Pair(LogLevel::kInfo, "Erase page uploaded"))));
 }
 
 TEST_F(MitsuColtM32rCanWriteExecutor, WriteStopsWhenTheReflashUnlockIsRejected)
@@ -1124,43 +1109,7 @@ TEST_F(MitsuColtM32rCanWriteExecutor, WriteStopsWhenTheEraseTriggerIsRejected)
     // No RequestDownload for the ROM userspace follows a refused erase.
     EXPECT_TRUE(transport.ScriptConsumed());
     EXPECT_THAT(events.logs, Contains(Pair(LogLevel::kError, "Erase trigger rejected: Conditions not correct")));
-    EXPECT_THAT(events.logs, Not(Contains(Pair(LogLevel::kInfo, "Userspace flash erased"))));
-}
-
-TEST(MitsuColtM32rCanExecutor, WriteStopsWhenTheCarrierEraseTriggerReportsANonZeroStatus)
-{
-    // Same FatalQuery wiring as the MitsuColtM32rCanExecutorRoutineStatusTest
-    // cases below, exercised through the top-128KB bootstrap's copy of
-    // unlock_and_erase() -- the `stage` suffix must appear in the log too.
-    ScriptedCanFlashTransport transport;
-    FakeClock clock;
-    RecordingEventSink events;
-    fastecu::ManualCancellationToken cancellation;
-    MitsuColtM32rCanExecutor executor;
-
-    const bytes::Bytes rom = WriteRom();
-    auto plan = WritePlan(rom);
-    ASSERT_THAT(plan, fastecu::testing::IsOk());
-
-    ScriptBootloadHandshake(transport);
-    // ECU reports 0xFF from the very first chunk: mismatch. flash_range_matches()
-    // stops there instead of reading the full 128KB before comparing.
-    ScriptFlashReadChunk(transport, mitsu_colt_can::kTopRegionStart, mitsu_colt_can::kFlashReadBlockSize, 0xFF);
-    ScriptFlashReadData(transport, mitsu_colt_can::kUserspaceStart, TopRegionOf(rom));
-    ScriptUploadAndCommit(transport, mitsu_colt_can::kEraseRoutineRamAddr, mitsu_colt_can::kEraseRedirectRoutine);
-    ScriptUploadAndCommit(transport, mitsu_colt_can::kWriteRoutineRamAddr, mitsu_colt_can::kWriteRedirectRoutine);
-    transport.Exchange(Request(mitsu_colt_can::BuildRequestReflashUnlock()), Response({0x7b}));
-    transport.Exchange(Request(mitsu_colt_can::BuildRoutineErase()), Response({0x71, 0xe0, 0x01}));
-
-    ASSERT_THAT(executor.Execute(*plan, transport, clock, cancellation, events),
-                fastecu::testing::IsErr(ErrorKind::kBadResponse));
-    EXPECT_TRUE(transport.ScriptConsumed());
-    EXPECT_THAT(events.logs,
-                Contains(Pair(LogLevel::kError, "Erase trigger (top 128KB bootstrap) rejected: unexpected erase "
-                                                "trigger (top 128KB bootstrap) response")));
-    EXPECT_THAT(events.logs, Not(Contains(Pair(LogLevel::kInfo, "Carrier window erased"))));
-    // The main write never starts.
-    EXPECT_THAT(events.logs, Not(Contains(Pair(LogLevel::kInfo, "Erase page uploaded"))));
+    EXPECT_THAT(events.logs, Not(Contains(Pair(LogLevel::kInfo, "Flash erased"))));
 }
 
 // The erase trigger (RoutineControl 224) and the CRC check (RoutineControl
@@ -1173,9 +1122,7 @@ TEST(MitsuColtM32rCanExecutor, WriteStopsWhenTheCarrierEraseTriggerReportsANonZe
 // reference). FatalQuery's own mismatch handling -- too-short payload,
 // wrong prefix content -- is already exercised generically by
 // FatalQueryTest in uds_client_exchange_common_test.cpp, so these two cases
-// only need to confirm each call site is wired to the right expected_prefix;
-// WriteStopsWhenTheCarrierEraseTriggerReportsANonZeroStatus above covers the
-// same wiring through unlock_and_erase's other caller.
+// only need to confirm each call site is wired to the right expected_prefix.
 struct RoutineStatusCase
 {
     std::string name;
@@ -1216,7 +1163,7 @@ INSTANTIATE_TEST_SUITE_P(
                                         ScriptWriteThroughEraseTrigger,
                                         {0x71, 0xe0, 0x01},
                                         "Erase trigger rejected: unexpected erase trigger response",
-                                        "Userspace flash erased"},
+                                        "Flash erased"},
                       RoutineStatusCase{"CrcCheckReportsANonZeroStatus",
                                         ScriptWriteThroughEraseRoutineCrcCheck,
                                         {0x71, 0xe1, 0x01},
@@ -1224,7 +1171,7 @@ INSTANTIATE_TEST_SUITE_P(
                                                     "check for 0x{:x} response",
                                                     mitsu_colt_can::kEraseRoutineRamAddr,
                                                     mitsu_colt_can::kEraseRoutineRamAddr),
-                                        "Erase page uploaded"}),
+                                        "Uploading write routine to RAM 0x8054ac..."}),
     [](const ::testing::TestParamInfo<RoutineStatusCase>& param_info) { return param_info.param.name; });
 
 TEST(MitsuColtM32rCanExecutor, RefusesATestWritePlanRatherThanWritingForReal)
@@ -1237,9 +1184,8 @@ TEST(MitsuColtM32rCanExecutor, RefusesATestWritePlanRatherThanWritingForReal)
 
     // BuildMitsuColtM32rCanPlan refuses TestWrite, but ValidateAndBuild
     // accepts it -- and a dry run must never reach the erase trigger.
-    auto plan = WritePlanGranting({fastecu::flash::ConfirmationSpec::Id::kEraseTrigger,
-                                   fastecu::flash::ConfirmationSpec::Id::kTopRegionBootstrap},
-                                  WriteRom(), FlashOperation::kTestWrite);
+    auto plan = WritePlanGranting({fastecu::flash::ConfirmationSpec::Id::kEraseTrigger}, WriteRom(),
+                                  FlashOperation::kTestWrite);
     ASSERT_THAT(plan, fastecu::testing::IsOk());
 
     ScriptBootloadHandshake(transport);
@@ -1261,8 +1207,7 @@ TEST(MitsuColtM32rCanExecutor, WriteRefusesAnImageThatDoesNotMatchThePlanBeforeA
     // BuildMitsuColtM32rCanPlan rejects this image, but ValidateAndBuild
     // does not. The executor must still reject it before it configures or
     // opens the transport, let alone reaches the ECU handshake.
-    auto plan = WritePlanGranting({fastecu::flash::ConfirmationSpec::Id::kEraseTrigger,
-                                   fastecu::flash::ConfirmationSpec::Id::kTopRegionBootstrap},
+    auto plan = WritePlanGranting({fastecu::flash::ConfirmationSpec::Id::kEraseTrigger},
                                   bytes::Bytes(mitsu_colt_can::kTopRegionEnd - 1, 0x00));
     ASSERT_THAT(plan, fastecu::testing::IsOk());
 
@@ -1272,33 +1217,6 @@ TEST(MitsuColtM32rCanExecutor, WriteRefusesAnImageThatDoesNotMatchThePlanBeforeA
     EXPECT_EQ(transport.WritesConsumed(), 0U);
     EXPECT_THAT(transport.last_config, Eq(std::nullopt));
     EXPECT_THAT(events.logs, IsEmpty());
-}
-
-TEST(MitsuColtM32rCanExecutor, WriteRefusesTheBootstrapWhenItsConfirmationIsAbsent)
-{
-    ScriptedCanFlashTransport transport;
-    FakeClock clock;
-    RecordingEventSink events;
-    fastecu::ManualCancellationToken cancellation;
-    MitsuColtM32rCanExecutor executor;
-
-    // Everything but the bootstrap gate is granted, and the top region does
-    // not match -- so the run must stop at the gate rather than firing the
-    // redirect routines.
-    auto plan = WritePlanGranting({fastecu::flash::ConfirmationSpec::Id::kEraseTrigger});
-    ASSERT_THAT(plan, fastecu::testing::IsOk());
-
-    ScriptBootloadHandshake(transport);
-    // ECU reports 0xFF from the very first chunk: mismatch. top_region_matches()
-    // stops there instead of reading the full 128KB before comparing.
-    ScriptFlashReadChunk(transport, mitsu_colt_can::kTopRegionStart, mitsu_colt_can::kFlashReadBlockSize, 0xFF);
-
-    ASSERT_THAT(executor.Execute(*plan, transport, clock, cancellation, events),
-                fastecu::testing::IsErr(ErrorKind::kCancelled));
-    EXPECT_TRUE(transport.ScriptConsumed());
-    EXPECT_THAT(events.logs, Contains(Pair(LogLevel::kInfo, "Top 128KB bootstrap canceled by user")));
-    EXPECT_THAT(events.logs,
-                Not(Contains(Pair(LogLevel::kInfo, "Uploading erase redirect routine to RAM 0x805568..."))));
 }
 
 TEST(MitsuColtM32rCanExecutor, HandshakeRejectsAReplyTooShortToHoldAServiceByte)
@@ -1381,17 +1299,29 @@ class CancelOnLogSink final : public RecordingEventSink
     std::string trigger_;
 };
 
+TEST_F(MitsuColtM32rCanWriteExecutor, WriteCancelledAfterTheTopRegionStopsBeforeUserspace)
+{
+    CancelOnLogSink cancelling_events{cancellation, "Top 128KB written"};
+    ScriptTopChangedThroughRoutineUploads(transport);
+    ScriptUnlockAndErase(transport);
+    ScriptTopRegionWrite(transport, rom);
+
+    ASSERT_THAT(executor.Execute(plan, transport, clock, cancellation, cancelling_events),
+                fastecu::testing::IsErr(ErrorKind::kCancelled));
+    EXPECT_TRUE(transport.ScriptConsumed());
+}
+
 TEST(MitsuColtM32rCanExecutor, WriteStopsAtTheNextExchangeWhenCancelledMidWrite)
 {
     ScriptedCanFlashTransport transport;
     FakeClock clock;
     fastecu::ManualCancellationToken cancellation;
-    // Cancelled the instant the erase-page upload reports success: the run
-    // must stop before the write-page upload's first request reaches the bus.
+    // Cancelled between the erase and write routine uploads: the run must stop
+    // before the write upload's first request reaches the bus.
     // The write path has no loop of its own to poll a token, so what has to
     // hold here is UdsClient::request()'s own pre-request check -- the
     // executor-local exchange() this used to name is gone.
-    CancelOnLogSink events{cancellation, "Erase page uploaded"};
+    CancelOnLogSink events{cancellation, "Uploading write routine to RAM 0x8054ac..."};
     MitsuColtM32rCanExecutor executor;
 
     const bytes::Bytes rom = WriteRom();
@@ -1407,8 +1337,8 @@ TEST(MitsuColtM32rCanExecutor, WriteStopsAtTheNextExchangeWhenCancelledMidWrite)
     // Nothing beyond the erase-page upload was scripted, so this is the
     // assertion that no further request went out.
     EXPECT_TRUE(transport.ScriptConsumed());
-    EXPECT_THAT(events.logs, Not(Contains(Pair(LogLevel::kInfo, "Write page uploaded"))));
-    EXPECT_THAT(events.logs, Not(Contains(Pair(LogLevel::kInfo, "Userspace flash erased"))));
+    EXPECT_THAT(events.logs, Not(Contains(Pair(LogLevel::kInfo, "Flash erased"))));
+    EXPECT_THAT(events.logs, Not(Contains(Pair(LogLevel::kInfo, "Flash erased"))));
     // The stop is the operator's, not the ECU's. No exchange may report a
     // cancellation as a rejection -- here the request was never transmitted
     // at all, so there is nothing for the ECU to have refused.
@@ -1474,7 +1404,7 @@ TEST(MitsuColtM32rCanExecutor, ACancelledEraseTriggerIsNotReportedAsAnEcuRejecti
     // the ECU is idle.
     EXPECT_THAT(events.logs,
                 Contains(Pair(LogLevel::kWarning, HasSubstr("Cancelled by operator during the erase trigger"))));
-    EXPECT_THAT(events.logs, Not(Contains(Pair(LogLevel::kInfo, "Userspace flash erased"))));
+    EXPECT_THAT(events.logs, Not(Contains(Pair(LogLevel::kInfo, "Flash erased"))));
 }
 
 // Fails every write outright, the way a yanked adapter does.
@@ -1572,8 +1502,8 @@ TEST_F(MitsuColtM32rCanWriteExecutor, WriteAbortsWhenTheEraseRoutineRequestDownl
     EXPECT_TRUE(transport.ScriptConsumed());
     EXPECT_THAT(events.logs,
                 Contains(Pair(LogLevel::kError, "RequestDownload to 0x805568 rejected: Security access denied")));
-    EXPECT_THAT(events.logs, Contains(Pair(LogLevel::kError, "Erase-page routine upload failed")));
-    EXPECT_THAT(events.logs, Not(Contains(Pair(LogLevel::kInfo, "Erase page uploaded"))));
+    EXPECT_THAT(events.logs, Contains(Pair(LogLevel::kError, "Uploading the erase routine failed")));
+    EXPECT_THAT(events.logs, Not(Contains(Pair(LogLevel::kInfo, "Uploading write routine to RAM 0x8054ac..."))));
 }
 
 TEST_F(MitsuColtM32rCanWriteExecutor, WriteAbortsWhenTheWriteRoutineTransferDataIsRejected)
@@ -1595,8 +1525,8 @@ TEST_F(MitsuColtM32rCanWriteExecutor, WriteAbortsWhenTheWriteRoutineTransferData
     EXPECT_TRUE(transport.ScriptConsumed());
     EXPECT_THAT(events.logs,
                 Contains(Pair(LogLevel::kError, "TransferData to 0x8054ac rejected: Request out of range")));
-    EXPECT_THAT(events.logs, Contains(Pair(LogLevel::kError, "Write-page routine upload failed")));
-    EXPECT_THAT(events.logs, Not(Contains(Pair(LogLevel::kInfo, "Userspace flash erased"))));
+    EXPECT_THAT(events.logs, Contains(Pair(LogLevel::kError, "Uploading the write routine failed")));
+    EXPECT_THAT(events.logs, Not(Contains(Pair(LogLevel::kInfo, "Flash erased"))));
 }
 
 TEST_F(MitsuColtM32rCanWriteExecutor, WriteFailsWhenTheUserspaceCrcCheckIsRejected)
@@ -1626,7 +1556,7 @@ TEST_F(MitsuColtM32rCanWriteExecutor, WriteFailsWhenTheUserspaceCrcCheckIsReject
     const fastecu::RecordedPhaseProgress *last = nullptr;
     for (const auto& event : events.phase_progress_calls)
     {
-        if (event.phase_name == "Write userspace")
+        if (event.phase_name == "Write flash")
         {
             last = &event;
         }
@@ -1638,17 +1568,16 @@ TEST_F(MitsuColtM32rCanWriteExecutor, WriteFailsWhenTheUserspaceCrcCheckIsReject
               0);
 }
 
-TEST_F(MitsuColtM32rCanWriteExecutor, BootstrapAbortsWhenTheChecksumRequestDownloadIsRejected)
+TEST_F(MitsuColtM32rCanWriteExecutor, TopWriteAbortsWhenTheEraseHelperChecksumRequestIsRejected)
 {
     ScriptBootloadHandshake(transport);
-    // ECU reports 0xFF from the very first chunk: mismatch. top_region_matches()
+    // ECU reports 0xFF from the very first chunk: mismatch. the comparison
     // stops there instead of reading the full 128KB before comparing.
     ScriptFlashReadChunk(transport, mitsu_colt_can::kTopRegionStart, mitsu_colt_can::kFlashReadBlockSize, 0xFF);
-    ScriptFlashReadData(transport, mitsu_colt_can::kUserspaceStart, TopRegionOf(rom));
-    // The erase redirect routine uploads, then the ECU refuses to open the
+    // The combined erase routine uploads, then the ECU refuses to open the
     // checksum window -- so the routine is in RAM but unverified, and the
-    // bootstrap must not go on to erase the carrier window with it.
-    ScriptUploadFrames(transport, mitsu_colt_can::kEraseRoutineRamAddr, mitsu_colt_can::kEraseRedirectRoutine);
+    // run must not go on to erase flash with it.
+    ScriptUploadFrames(transport, mitsu_colt_can::kEraseRoutineRamAddr, mitsu_colt_can::kEraseCombinedRoutine);
     transport.Exchange(Request(mitsu_colt_can::BuildRequestDownload(mitsu_colt_can::kCrcTransferAddress,
                                                                     mitsu_colt_can::kCrcTransferSize)),
                        Response({0x7f, 0x34, 0x22}));
@@ -1658,23 +1587,22 @@ TEST_F(MitsuColtM32rCanWriteExecutor, BootstrapAbortsWhenTheChecksumRequestDownl
     EXPECT_TRUE(transport.ScriptConsumed());
     EXPECT_THAT(events.logs, Contains(Pair(LogLevel::kError, "RequestDownload for the checksum rejected: "
                                                              "Conditions not correct")));
-    EXPECT_THAT(events.logs, Contains(Pair(LogLevel::kError, "Erase redirect routine upload failed")));
+    EXPECT_THAT(events.logs, Contains(Pair(LogLevel::kError, "Uploading the erase routine failed")));
 }
 
-TEST_F(MitsuColtM32rCanWriteExecutor, BootstrapAbortsWhenTheChecksumTransferDataIsRejected)
+TEST_F(MitsuColtM32rCanWriteExecutor, TopWriteAbortsWhenTheWriteHelperChecksumIsRejected)
 {
     ScriptBootloadHandshake(transport);
-    // ECU reports 0xFF from the very first chunk: mismatch. top_region_matches()
+    // ECU reports 0xFF from the very first chunk: mismatch. the comparison
     // stops there instead of reading the full 128KB before comparing.
     ScriptFlashReadChunk(transport, mitsu_colt_can::kTopRegionStart, mitsu_colt_can::kFlashReadBlockSize, 0xFF);
-    ScriptFlashReadData(transport, mitsu_colt_can::kUserspaceStart, TopRegionOf(rom));
-    ScriptUploadAndCommit(transport, mitsu_colt_can::kEraseRoutineRamAddr, mitsu_colt_can::kEraseRedirectRoutine);
-    ScriptUploadFrames(transport, mitsu_colt_can::kWriteRoutineRamAddr, mitsu_colt_can::kWriteRedirectRoutine);
+    ScriptUploadAndCommit(transport, mitsu_colt_can::kEraseRoutineRamAddr, mitsu_colt_can::kEraseCombinedRoutine);
+    ScriptUploadFrames(transport, mitsu_colt_can::kWriteRoutineRamAddr, mitsu_colt_can::kWriteTopRoutine);
     transport.Exchange(Request(mitsu_colt_can::BuildRequestDownload(mitsu_colt_can::kCrcTransferAddress,
                                                                     mitsu_colt_can::kCrcTransferSize)),
                        Response({0x74}));
     {
-        const std::uint16_t crc = mitsu_colt_can::Checksum(mitsu_colt_can::kWriteRedirectRoutine);
+        const std::uint16_t crc = mitsu_colt_can::Checksum(mitsu_colt_can::kWriteTopRoutine);
         const auto crc_data = bytes::ComposeBe(crc);
         transport.Exchange(Request(mitsu_colt_can::BuildTransferDataFrames(crc_data).front()));
     }
@@ -1685,33 +1613,8 @@ TEST_F(MitsuColtM32rCanWriteExecutor, BootstrapAbortsWhenTheChecksumTransferData
     EXPECT_TRUE(transport.ScriptConsumed());
     EXPECT_THAT(events.logs, Contains(Pair(LogLevel::kError, "TransferData for the checksum rejected: "
                                                              "Conditions not correct")));
-    EXPECT_THAT(events.logs, Contains(Pair(LogLevel::kError, "Write redirect routine upload failed")));
-    EXPECT_THAT(events.logs, Not(Contains(Pair(LogLevel::kInfo, "Carrier window erased"))));
-}
-
-TEST_F(MitsuColtM32rCanWriteExecutor, BootstrapReportsItsOwnReflashUnlockRejection)
-{
-    ScriptBootloadHandshake(transport);
-    // ECU reports 0xFF from the very first chunk: mismatch. top_region_matches()
-    // stops there instead of reading the full 128KB before comparing.
-    ScriptFlashReadChunk(transport, mitsu_colt_can::kTopRegionStart, mitsu_colt_can::kFlashReadBlockSize, 0xFF);
-    ScriptFlashReadData(transport, mitsu_colt_can::kUserspaceStart, TopRegionOf(rom));
-    ScriptUploadAndCommit(transport, mitsu_colt_can::kEraseRoutineRamAddr, mitsu_colt_can::kEraseRedirectRoutine);
-    ScriptUploadAndCommit(transport, mitsu_colt_can::kWriteRoutineRamAddr, mitsu_colt_can::kWriteRedirectRoutine);
-    transport.Exchange(Request(mitsu_colt_can::BuildRequestReflashUnlock()), Response({0x7f, 0x3b, 0x22}));
-
-    ASSERT_THAT(executor.Execute(plan, transport, clock, cancellation, events),
-                fastecu::testing::IsErr(ErrorKind::kBadResponse));
-    EXPECT_TRUE(transport.ScriptConsumed());
-    // The bootstrap's own message, distinct from the main write's: the two
-    // erase stages are otherwise identical on the wire, so `stage` is the
-    // only thing that says which one failed.
-    EXPECT_THAT(events.logs,
-                Contains(Pair(LogLevel::kError, "the reflash unlock request (top 128KB bootstrap) rejected: "
-                                                "Conditions not correct")));
-    EXPECT_THAT(events.logs, Not(Contains(Pair(LogLevel::kError, "the reflash unlock request rejected: "
-                                                                 "Conditions not correct"))));
-    EXPECT_THAT(events.logs, Not(Contains(Pair(LogLevel::kInfo, "Carrier window erased"))));
+    EXPECT_THAT(events.logs, Contains(Pair(LogLevel::kError, "Uploading the write routine failed")));
+    EXPECT_THAT(events.logs, Not(Contains(Pair(LogLevel::kInfo, "Flash erased"))));
 }
 
 TEST(MitsuColtM32rCanExecutor, VendorChallengeKeyRejectionStopsBeforeTheSession)
@@ -1757,7 +1660,7 @@ TEST(MitsuColtM32rCanExecutor, WriteRefusesTheEraseTriggerWhenItsConfirmationIsA
     fastecu::ManualCancellationToken cancellation;
     MitsuColtM32rCanExecutor executor;
 
-    auto plan = WritePlanGranting({fastecu::flash::ConfirmationSpec::Id::kTopRegionBootstrap});
+    auto plan = WritePlanGranting({});
 
     ASSERT_THAT(plan, fastecu::testing::IsOk());
 
@@ -1769,7 +1672,7 @@ TEST(MitsuColtM32rCanExecutor, WriteRefusesTheEraseTriggerWhenItsConfirmationIsA
     // the assertion that it never reached the bus.
     EXPECT_TRUE(transport.ScriptConsumed());
     EXPECT_THAT(events.logs, Contains(Pair(LogLevel::kInfo, "Erase trigger canceled by user")));
-    EXPECT_THAT(events.logs, Not(Contains(Pair(LogLevel::kInfo, "Userspace flash erased"))));
+    EXPECT_THAT(events.logs, Not(Contains(Pair(LogLevel::kInfo, "Flash erased"))));
 }
 
 // The four below cover what UdsClient and CanFlashUdsChannel now contribute to
@@ -1998,7 +1901,7 @@ TEST(MitsuColtM32rCanExecutor, TopComparisonCancellationIsReportedByTheNextExcha
     EXPECT_EQ(transport.write_attempts, 4U);
     EXPECT_EQ(transport.read_attempts, 4U);
     EXPECT_THAT(events.logs, Not(Contains(Pair(LogLevel::kWarning, _))));
-    EXPECT_THAT(events.logs, Not(Contains(Pair(LogLevel::kInfo, "Erase page uploaded"))));
+    EXPECT_THAT(events.logs, Not(Contains(Pair(LogLevel::kInfo, "Uploading write routine to RAM 0x8054ac..."))));
     EXPECT_TRUE(transport.ScriptConsumed());
 }
 
@@ -2021,7 +1924,7 @@ TEST(MitsuColtM32rCanExecutor, AcceptedEraseReplyIsReportedBeforeNextRequestCanc
                                                     std::move(owned_transport));
     ASSERT_THAT(attempt->Run(clock, token, events), fastecu::testing::IsErr(ErrorKind::kCancelled));
     EXPECT_TRUE(transport.Triggered());
-    EXPECT_THAT(events.logs, Contains(Pair(LogLevel::kInfo, "Userspace flash erased")));
+    EXPECT_THAT(events.logs, Contains(Pair(LogLevel::kInfo, "Flash erased")));
     EXPECT_EQ(transport.WatchedWriteAttempts(), 0U);
     EXPECT_TRUE(transport.ScriptConsumed());
 }

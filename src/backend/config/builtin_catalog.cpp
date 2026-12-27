@@ -39,7 +39,7 @@ constexpr auto kMc68Maps = std::to_array<MemoryMapSpec>({
 
 // 512 KiB M32R and MH8104 ROMs whose protocol never writes the 0x8000-byte
 // bootloader. The Colt CZT 512 KiB variants write 0x60000-0x7FFFF through the
-// redirect carrier, which counts as writable.
+// RAM write helper, which counts as writable.
 constexpr auto kBootloaderOf512kBlocks = LinearBlocks(0x80000, ReadOnlyFrom(0x00000), WritableFrom(0x08000));
 constexpr auto kBootloaderOf512kMaps = std::to_array<MemoryMapSpec>({{.blocks = kBootloaderOf512kBlocks}});
 

@@ -272,7 +272,7 @@ TEST(BuiltinCatalogMemoryMaps, N83mFilesStartAtTheirImageAddress)
 }
 
 // Q13: writable means the protocol can write the block by any route; the
-// 512 KiB Colt variants reach 0x60000-0x7FFFF through the redirect carrier.
+// 512 KiB Colt variants reach 0x60000-0x7FFFF through the RAM write helper.
 TEST(BuiltinCatalogMemoryMaps, ColtFullFilesWriteTheTopRegionButNotTheBootloader)
 {
     const std::optional<MemoryMap> full = MapFor("mitsu_ecu_m32r_can_512kb", 0x80000);

@@ -66,7 +66,7 @@ the parent workspace, but it is not part of this repository.
    `0x00000`-`0x08000` are ignored, the ECU bootloader stays unchanged, and
    only `0x08000`-`0x60000` is written and verified. Then confirm:
 
-   - no top-128-KiB bootstrap confirmation, comparison read, redirect-helper
+   - no top-128-KiB comparison read, `erase_combined`/`write_top` helper
      upload, or request at/above `0x60000` occurs;
    - the stock erase-page and write-page routine uploads to `0x805568` and
      `0x8054AC` complete;
@@ -83,35 +83,43 @@ the parent workspace, but it is not part of this repository.
    confirmation or worker starts. Confirm the warning says file bytes
    `0x00000`-`0x08000` are ignored, the ECU bootloader stays unchanged, and
    the aggregate write/verify range is `0x08000`-`0x80000`. Confirm source file
-   offsets remain absolute ECU addresses throughout. Then exercise both
-   conditional-bootstrap branches:
+   offsets remain absolute ECU addresses throughout. Confirm there is one
+   erase warning and exactly one erase trigger (`31 E0`) per write. Then
+   exercise all three cases, reading the full ROM back after each one: the app
+   does not re-read the top region, because the bootloader compares every page
+   as it writes it.
 
-   - **Mismatch/bootstrap:** On an ECU whose `0x60000`-`0x80000` region differs,
-     confirm the pre-execution bootstrap warning was accepted, the internal
-     comparison detects the mismatch, both redirect routines upload to
-     `0x805568`/`0x8054AC`, the carrier-window erase/write completes, and the
-     immediate re-read reports `Top 128KB verified`.
-   - **Match/skip:** Re-run with the same ROM and confirm `Top 128KB already
-     matches, no bootstrap needed`, with no redirect upload or additional
-     erase trigger.
-   - In both cases, confirm the stock userspace write and immediate read-back
-     verify `0x08000`-`0x60000`, aggregate progress is monotonic on one
-     `0/0x78000` through `0x78000/0x78000` scale, and no read, erase, or write
+   - **Top differs:** the log reports `Top 128KB differs, it will be erased and
+     written`, the combined erase and top write helpers upload to
+     `0x805568`/`0x8054AC`, the top region is written first, and userspace
+     follows after the stock write routine is uploaded again.
+   - **Top matches:** re-run with the same ROM and confirm `Top 128KB already
+     matches, leaving it alone`, with only the stock routines uploaded.
+   - **Interrupted:** cut power after `Top 128KB written` and before userspace
+     finishes. Reconnect with the factory-security protocol of the same
+     capacity (the vendor challenge is answered by the erased userspace) and
+     repeat the full write.
+   - In every case, confirm the userspace read-back verifies
+     `0x08000`-`0x60000`, progress is monotonic, and no read, erase, or write
      request targets below `0x08000`.
+
+   **Recorded 2026-12-27** on one spare 47110032 ECU, `mitsu_ecu_m32r_can_512kb`:
+   all three cases passed, each with one erase trigger and an identical full
+   read-back. Power was cut about 6 s into the userspace write; the ECU stayed
+   in the bootloader and the retry succeeded. `_vendor_ext_512kb` is not covered.
 
 6. **Exercise cancellation and recovery for each capacity.** Confirm the main
    erase warning appears before worker startup and before its
-   `ServiceRequestReflash` (`0x3B`) unlock. For 512 KiB, distinguish this from
-   the conditional-bootstrap unlock. Confirm cancellation immediately after
-   either applicable erase is reported without another write attempt, and
-   recover the ECU using the verified procedure before continuing.
+   `ServiceRequestReflash` (`0x3B`) unlock. Confirm cancellation immediately
+   after the erase is reported without another write attempt, and recover the
+   ECU using the verified procedure before continuing.
 
 7. **responsePending (NRC 0x78) handling.** The erase and CRC-check routines
    are the exchanges most likely to make the ECU report responsePending.
    Confirm the operation completes rather than aborting, and that the debug
-   log shows one "responsePending" line per absorbed reply. This path has no
-   hardware evidence behind it; it was added with the UDS layer and is
-   verified only by scripted tests.
+   log shows one "responsePending" line per absorbed reply. Seen working on
+   2026-12-27: a 512 KiB write absorbed about 1,900 pending replies, nearly all
+   on TransferData.
 
 8. **CAN reply-id validation.** `CanFlashUdsChannel` now rejects any reply
    frame whose arbitration id does not match the expected response id;
@@ -120,18 +128,19 @@ the parent workspace, but it is not part of this repository.
    rejections in the debug log.
 
 9. **Absorbed-pending exchange duration.** `pending_timeout_ms = 3000` and
-   `max_pending_repeats = 10` are `ExchangePolicy` defaults that **no call
-   site on this path overrides** — the executor only ever sets
-   `read_timeout_ms`. Every exchange can therefore absorb ten
+   `max_pending_repeats = 10` are `ExchangePolicy` defaults that only the
+   erase trigger overrides (20 s per pending reply, because the bootloader
+   stays silent for the whole sweep). Every other exchange can absorb ten
    responsePending replies before giving up, and any one of them can take
    `read_timeout_ms + 10 × 3000 ms` to fail:
 
    - about **30 seconds** (`500 ms + 10 × 3000 ms`) at every exchange that
      uses the default 500 ms read timeout, which is all of them bar the three
-     below; and
-   - about **33 seconds** (`3000 ms + 10 × 3000 ms`) at the three that use the
-     extra-long 3000 ms read timeout: the reflash-unlock request, the erase
-     trigger, and the CRC check.
+     below;
+   - about **33 seconds** (`3000 ms + 10 × 3000 ms`) at the reflash-unlock
+     request and the CRC check, which use the 3000 ms read timeout; and
+   - up to **203 seconds** at the erase trigger, if it kept sending pending
+     replies. One pending reply followed by silence fails after 20 s.
 
    Do not read those three as the only places a long stall can happen. The
    exchange an operator is most likely to meet one at is TransferData: a

@@ -31,6 +31,9 @@ using namespace std::chrono_literals;
 
 constexpr uds::ExchangePolicy kRoutineExchangePolicy{.read_timeout = 500ms};
 constexpr uds::ExchangePolicy kSlowExchangePolicy{.read_timeout = 3000ms};
+// The bootloader sends one responsePending and then stays silent for the whole
+// erase sweep, so the wait after it has to outlast every block.
+constexpr uds::ExchangePolicy kEraseExchangePolicy{.read_timeout = 3000ms, .pending_timeout = 20000ms};
 
 // The two SecurityAccess levels this family uses, echoed back in the
 // subfunction byte of each reply. Spelled as the bare 5 and 6 at the legacy
@@ -84,6 +87,59 @@ Result<bytes::Bytes> FatalQuery(Ctx& ctx, bytes::ByteView pdu, bytes::ByteView e
                                         expected_prefix, rejection_prefix, subject, min_payload_size);
 }
 
+// The third-party challenge that gates the bootload session on ROMs carrying
+// the vendor extension.
+Status PassVendorChallenge(Ctx& ctx)
+{
+    using namespace mitsu_colt_can;
+
+    LogInfo(ctx, "Starting basic diagnostic session for vendor authorization...");
+    Result<bytes::Bytes> received =
+        FatalQuery(ctx, BuildDiagnosticSession(kSessionBasic), bytes::Bytes{kSessionBasic}, kRoutineExchangePolicy,
+                   "Wrong response from ECU: ", "basic diagnostic session");
+    if (!received.has_value())
+    {
+        return std::unexpected(received.error());
+    }
+    LogInfo(ctx, "Basic diagnostic session ok");
+
+    // The reply must carry the two selector bytes plus a 4-byte seed after
+    // them (legacy "length > 10" on the enveloped frame).
+    LogInfo(ctx, "Requesting vendor extension challenge seed...");
+    received = FatalQuery(ctx, mitsu_colt_can_vendor_ext::BuildChallengeSeedRequest(),
+                          bytes::Bytes{mitsu_colt_can_vendor_ext::kVendorChallengeSelector,
+                                       mitsu_colt_can_vendor_ext::kVendorChallengeSeedSubfunction},
+                          kRoutineExchangePolicy,
+                          "Wrong vendor challenge response from ECU: ", "vendor challenge seed request", 6);
+    if (!received.has_value())
+    {
+        return std::unexpected(received.error());
+    }
+
+    // Received.mid(7, 4) on the enveloped frame.
+    const bytes::ByteView seed_bytes = uds::Payload(*received).subspan(2, 4);
+    LogInfo(ctx, std::format("Received vendor seed: {}", bytes::ToHex(seed_bytes)));
+
+    const std::uint32_t vendor_key =
+        mitsu_colt_can_vendor_ext::ChallengeInverseTransform(mitsu_colt_can_vendor_ext::BytesToSeed(seed_bytes));
+    const auto key_bytes = mitsu_colt_can_vendor_ext::KeyBytes(vendor_key);
+    LogInfo(ctx, std::format("Calculated vendor key: {}", bytes::ToHex(key_bytes)));
+
+    // Echoing the selector is not acceptance: only kVendorChallengeAccepted
+    // grants the transition, so this stays a content check of its own.
+    LogInfo(ctx, "Sending vendor key to ECU...");
+    received = FatalQuery(ctx, mitsu_colt_can_vendor_ext::BuildChallengeKey(vendor_key),
+                          bytes::Bytes{mitsu_colt_can_vendor_ext::kVendorChallengeSelector,
+                                       mitsu_colt_can_vendor_ext::kVendorChallengeAccepted},
+                          kRoutineExchangePolicy, "Vendor challenge key rejected: ", "vendor challenge key");
+    if (!received.has_value())
+    {
+        return std::unexpected(received.error());
+    }
+    LogInfo(ctx, "Vendor challenge accepted");
+    return {};
+}
+
 // The legacy `is_serial_port_open()` guard has no equivalent: execute() below
 // opens the transport through the port and propagates that Status, so an
 // unopened bus fails earlier and with a typed error instead of the legacy
@@ -94,50 +150,17 @@ Status ConnectBootloader(Ctx& ctx, const MitsuColtM32rCanPlan& family)
 
     if (family.use_vendor_challenge)
     {
-        LogInfo(ctx, "Starting basic diagnostic session for vendor authorization...");
-        Result<bytes::Bytes> received =
-            FatalQuery(ctx, BuildDiagnosticSession(kSessionBasic), bytes::Bytes{kSessionBasic}, kRoutineExchangePolicy,
-                       "Wrong response from ECU: ", "basic diagnostic session");
-        if (!received.has_value())
+        if (const Status passed = PassVendorChallenge(ctx); !passed.has_value())
         {
-            return std::unexpected(received.error());
+            // The challenge is answered by code in the ROM's userspace, so an
+            // ECU left in its bootloader by an interrupted write cannot pass it.
+            if (passed.error().kind != ErrorKind::kCancelled)
+            {
+                LogError(ctx, "If an earlier write was interrupted, retry with the factory-security protocol of the "
+                              "same capacity");
+            }
+            return passed;
         }
-        LogInfo(ctx, "Basic diagnostic session ok");
-
-        // The reply must carry the two selector bytes plus a 4-byte seed after
-        // them (legacy "length > 10" on the enveloped frame).
-        LogInfo(ctx, "Requesting vendor extension challenge seed...");
-        received = FatalQuery(ctx, mitsu_colt_can_vendor_ext::BuildChallengeSeedRequest(),
-                              bytes::Bytes{mitsu_colt_can_vendor_ext::kVendorChallengeSelector,
-                                           mitsu_colt_can_vendor_ext::kVendorChallengeSeedSubfunction},
-                              kRoutineExchangePolicy,
-                              "Wrong vendor challenge response from ECU: ", "vendor challenge seed request", 6);
-        if (!received.has_value())
-        {
-            return std::unexpected(received.error());
-        }
-
-        // Received.mid(7, 4) on the enveloped frame.
-        const bytes::ByteView seed_bytes = uds::Payload(*received).subspan(2, 4);
-        LogInfo(ctx, std::format("Received vendor seed: {}", bytes::ToHex(seed_bytes)));
-
-        const std::uint32_t vendor_key =
-            mitsu_colt_can_vendor_ext::ChallengeInverseTransform(mitsu_colt_can_vendor_ext::BytesToSeed(seed_bytes));
-        const auto key_bytes = mitsu_colt_can_vendor_ext::KeyBytes(vendor_key);
-        LogInfo(ctx, std::format("Calculated vendor key: {}", bytes::ToHex(key_bytes)));
-
-        // Echoing the selector is not acceptance: only kVendorChallengeAccepted
-        // grants the transition, so this stays a content check of its own.
-        LogInfo(ctx, "Sending vendor key to ECU...");
-        received = FatalQuery(ctx, mitsu_colt_can_vendor_ext::BuildChallengeKey(vendor_key),
-                              bytes::Bytes{mitsu_colt_can_vendor_ext::kVendorChallengeSelector,
-                                           mitsu_colt_can_vendor_ext::kVendorChallengeAccepted},
-                              kRoutineExchangePolicy, "Vendor challenge key rejected: ", "vendor challenge key");
-        if (!received.has_value())
-        {
-            return std::unexpected(received.error());
-        }
-        LogInfo(ctx, "Vendor challenge accepted");
     }
 
     // Vendor-extension plans enter the basic session above only long enough
@@ -260,7 +283,7 @@ Result<bytes::Bytes> ReadFlashRange(Ctx& ctx, std::uint32_t start_addr, std::uin
 // the whole range first and comparing after: the 128KB top region at
 // kFlashReadBlockSize chunks is ~680 round trips, and a real edit is usually
 // confined to part of the range, so this saves most of that whenever a
-// bootstrap actually turns out to be needed.
+// top-region write actually turns out to be needed.
 Result<bool> FlashRangeMatches(Ctx& ctx, std::uint32_t start_addr, bytes::ByteView wanted)
 {
     using namespace mitsu_colt_can;
@@ -291,7 +314,20 @@ Result<bool> FlashRangeMatches(Ctx& ctx, std::uint32_t start_addr, bytes::ByteVi
     return true;
 }
 
-Status UploadAndCommit(Ctx& ctx, std::uint32_t start, bytes::ByteView data, PhaseReporter *progress = nullptr)
+// What RoutineControl 225 checks once a block is in flash.
+enum class CommitCheck
+{
+    // The block sum and, for flash, both userspace guard words.
+    kFull,
+    // The block sum only. The guard words are erased until userspace is
+    // written, so the top region has to be committed this way.
+    kSumOnly,
+};
+
+// `progress`, when given, advances from `progress_base` as payload is accepted;
+// completing the phase is the caller's business.
+Status UploadAndCommit(Ctx& ctx, std::uint32_t start, bytes::ByteView data, CommitCheck check = CommitCheck::kFull,
+                       PhaseReporter *progress = nullptr, std::uint32_t progress_base = 0)
 {
     using namespace mitsu_colt_can;
 
@@ -314,7 +350,7 @@ Status UploadAndCommit(Ctx& ctx, std::uint32_t start, bytes::ByteView data, Phas
         payload_done += static_cast<std::uint32_t>(chunk.size() - 1);
         if (progress != nullptr)
         {
-            progress->Update(static_cast<int>(payload_done));
+            progress->Update(static_cast<int>(progress_base + payload_done));
         }
     }
 
@@ -343,7 +379,8 @@ Status UploadAndCommit(Ctx& ctx, std::uint32_t start, bytes::ByteView data, Phas
     // mismatch is rejected the same generic way as a malformed reply -- see the
     // vendor challenge key rejection above for the identical pattern and its
     // "not the legacy text" rationale.
-    received = FatalQuery(ctx, BuildRoutineCheckCrc(start), bytes::Bytes{kRoutineCheckCrc, 0x00}, kSlowExchangePolicy,
+    const auto crc_check = check == CommitCheck::kSumOnly ? BuildRoutineCheckBlockSum() : BuildRoutineCheckCrc(start);
+    received = FatalQuery(ctx, crc_check, bytes::Bytes{kRoutineCheckCrc, 0x00}, kSlowExchangePolicy,
                           std::format("RoutineControl CRC check for 0x{:x} rejected: ", start),
                           std::format("CRC check for 0x{:x}", start));
     if (!received.has_value())
@@ -351,26 +388,15 @@ Status UploadAndCommit(Ctx& ctx, std::uint32_t start, bytes::ByteView data, Phas
         return std::unexpected(received.error());
     }
 
-    if (progress != nullptr)
-    {
-        progress->Complete();
-    }
-
     return {};
 }
 
-// Legacy: the unlock + erase-trigger pair that appears identically in
-// ensureTopRegionWritten and write_mem. The only difference between the two
-// copies is which stage of the write they belong to, which the legacy code
-// carried in the log-message text, so that is a parameter here rather than two
-// transcriptions. `stage` is empty for the main write and " (top 128KB
-// bootstrap)" for the bootstrap copy.
-Status UnlockAndErase(Ctx& ctx, std::string_view stage)
+Status UnlockAndErase(Ctx& ctx)
 {
     using namespace mitsu_colt_can;
 
-    Result<bytes::Bytes> received = FatalRequest(ctx, BuildRequestReflashUnlock(), kSlowExchangePolicy,
-                                                 std::format("the reflash unlock request{}", stage));
+    Result<bytes::Bytes> received =
+        FatalRequest(ctx, BuildRequestReflashUnlock(), kSlowExchangePolicy, "the reflash unlock request");
     if (!received.has_value())
     {
         return std::unexpected(received.error());
@@ -384,8 +410,8 @@ Status UnlockAndErase(Ctx& ctx, std::string_view stage)
     // both bytes at once, so that failure is rejected the same generic way
     // as a malformed reply -- see the vendor challenge key rejection in
     // connect_bootloader for the identical pattern.
-    received = FatalQuery(ctx, BuildRoutineErase(), bytes::Bytes{kRoutineErase, 0x00}, kSlowExchangePolicy,
-                          std::format("Erase trigger{} rejected: ", stage), std::format("erase trigger{}", stage));
+    received = FatalQuery(ctx, BuildRoutineErase(), bytes::Bytes{kRoutineErase, 0x00}, kEraseExchangePolicy,
+                          "Erase trigger rejected: ", "erase trigger");
     if (!received.has_value())
     {
         return std::unexpected(received.error());
@@ -406,108 +432,78 @@ bool ConfirmationGranted(const FlashPlan& plan, ConfirmationSpec::Id id)
     return std::ranges::any_of(plan.Confirmations(), [id](const ConfirmationSpec& spec) { return spec.id == id; });
 }
 
-// This path applies only to the 512 KiB protocols; the 384 KiB protocols end
-// exactly where the protected top region begins.
-Status EnsureTopRegionWritten(Ctx& ctx, const FlashPlan& plan, bytes::ByteView rom, PhaseSequence& phases)
+Status UploadRoutine(Ctx& ctx, std::string_view name, std::uint32_t ram_address, bytes::ByteView routine)
+{
+    LogInfo(ctx, std::format("Uploading {} routine to RAM 0x{:x}...", name, ram_address));
+    if (const Status uploaded = UploadAndCommit(ctx, ram_address, routine); !uploaded.has_value())
+    {
+        LogError(ctx, std::format("Uploading the {} routine failed", name));
+        return uploaded;
+    }
+    return {};
+}
+
+// Writes the top 128 KiB with kWriteTopRoutine already in RAM, then puts the
+// stock write routine back for userspace. The address on the wire is
+// kUserspaceStart because the bootloader accepts nothing at or above
+// kTopRegionStart; the routine redirects it and points the bootloader's
+// read-back at the same place, so every page is verified where it landed.
+Status WriteTopRegion(Ctx& ctx, bytes::ByteView top, PhaseReporter& progress)
 {
     using namespace mitsu_colt_can;
 
-    PhaseReporter phase = phases.Start("Ensure top region", 3);
+    LogInfo(ctx, std::format("Writing top 128KB 0x{:x}-0x{:x}...", kTopRegionStart, kTopRegionEnd));
+    if (const Status written = UploadAndCommit(ctx, kUserspaceStart, top, CommitCheck::kSumOnly, &progress);
+        !written.has_value())
+    {
+        LogError(ctx, "Top 128KB write failed");
+        return written;
+    }
+    LogInfo(ctx, "Top 128KB written");
+    return UploadRoutine(ctx, "write", kWriteRoutineRamAddr, kWritePageRoutine);
+}
 
+// The image's top 128 KiB if the ECU holds something else there, or an empty
+// view if it already matches and can be left alone.
+Result<bytes::ByteView> ChangedTopRegion(Ctx& ctx, bytes::ByteView rom, PhaseSequence& phases)
+{
+    using namespace mitsu_colt_can;
+
+    PhaseReporter compare = phases.Start("Compare top region", 1);
     LogInfo(ctx, std::format("Checking top 128KB (0x{:x}-0x{:x})...", kTopRegionStart, kTopRegionEnd));
-
-    // Compared chunk by chunk (flash_range_matches) rather than read in full
-    // and compared afterward -- a mismatch confined to part of the region then
-    // costs far less than the full 128KB sweep. The legacy
-    // `romdata.mid(kTopRegionStart, kTopRegionLength)` clamps a short slice;
-    // write_mem's length guard rules that out before it calls here, so this
-    // subspan is always the full kTopRegionLength bytes.
-    const bytes::ByteView wanted_top = rom.subspan(kTopRegionStart, kTopRegionLength);
-    Result<bool> matches = FlashRangeMatches(ctx, kTopRegionStart, wanted_top);
+    const bytes::ByteView wanted = rom.subspan(kTopRegionStart, kTopRegionLength);
+    const Result<bool> matches = FlashRangeMatches(ctx, kTopRegionStart, wanted);
     if (!matches.has_value())
     {
         return std::unexpected(matches.error());
     }
-    if (*matches)
-    {
-        LogInfo(ctx, "Top 128KB already matches, no bootstrap needed");
-        phase.Complete();
-        return {};
-    }
-    phase.Update(1);
+    LogInfo(ctx, *matches ? "Top 128KB already matches, leaving it alone"
+                          : "Top 128KB differs, it will be erased and written");
+    compare.Complete();
+    return *matches ? bytes::ByteView{} : wanted;
+}
 
-    LogInfo(ctx, "Top 128KB mismatch, bootstrapping via redirect routines...");
+// Uploads the erase and write routines. `with_top` picks the pair that also
+// covers the top region in the same erase trigger as userspace.
+Status UploadFlashRoutines(Ctx& ctx, bool with_top, PhaseSequence& phases)
+{
+    using namespace mitsu_colt_can;
 
-    if (!ConfirmationGranted(plan, ConfirmationSpec::Id::kTopRegionBootstrap))
-    {
-        LogInfo(ctx, "Top 128KB bootstrap canceled by user");
-        return Fail(ErrorKind::kCancelled, "top region bootstrap was not confirmed");
-    }
-
-    // The bootloader's post-write CRC check reads the logical RequestDownload
-    // range without applying the RAM helper's physical +0x058000 redirect.
-    // Therefore the current carrier must already contain the wanted top
-    // payload before either helper is installed or any flash is erased.
-    LogInfo(ctx, std::format("Checking redirect carrier window (0x{:x}-0x{:x})...", kUserspaceStart,
-                             kUserspaceStart + kTopRegionLength - 1));
-    Result<bool> carrier_matches = FlashRangeMatches(ctx, kUserspaceStart, wanted_top);
-    if (!carrier_matches.has_value())
-    {
-        return std::unexpected(carrier_matches.error());
-    }
-    if (!*carrier_matches)
-    {
-        LogError(ctx, "Carrier window 0x8000-0x27fff does not match desired top payload; refusing redirect bootstrap");
-        return Fail(ErrorKind::kInvalidConfig, "redirect carrier window does not match desired top payload");
-    }
-
-    LogInfo(ctx, std::format("Uploading erase redirect routine to RAM 0x{:x}...", kEraseRoutineRamAddr));
-    if (const Status uploaded = UploadAndCommit(ctx, kEraseRoutineRamAddr, kEraseRedirectRoutine);
+    PhaseReporter prepare = phases.Start("Prepare flash", 2);
+    if (const Status uploaded =
+            UploadRoutine(ctx, "erase", kEraseRoutineRamAddr, with_top ? kEraseCombinedRoutine : kErasePageRoutine);
         !uploaded.has_value())
     {
-        LogError(ctx, "Erase redirect routine upload failed");
         return uploaded;
     }
-
-    LogInfo(ctx, std::format("Uploading write redirect routine to RAM 0x{:x}...", kWriteRoutineRamAddr));
-    if (const Status uploaded = UploadAndCommit(ctx, kWriteRoutineRamAddr, kWriteRedirectRoutine);
+    prepare.Update(1);
+    if (const Status uploaded =
+            UploadRoutine(ctx, "write", kWriteRoutineRamAddr, with_top ? kWriteTopRoutine : kWritePageRoutine);
         !uploaded.has_value())
     {
-        LogError(ctx, "Write redirect routine upload failed");
         return uploaded;
     }
-
-    if (const Status erased = UnlockAndErase(ctx, " (top 128KB bootstrap)"); !erased.has_value())
-    {
-        return erased;
-    }
-    LogInfo(ctx, "Carrier window erased");
-
-    // The carrier address is kUserspaceStart, not kTopRegionStart: the
-    // bootloader hard-validates RequestDownload targets into the userspace
-    // window, and the redirect routines add the +0x058000 offset themselves.
-    // See mitsu_colt_can_protocol.h's kEraseRedirectRoutine comment.
-    if (const Status written = UploadAndCommit(ctx, kUserspaceStart, wanted_top); !written.has_value())
-    {
-        LogError(ctx, "Top 128KB redirect write failed");
-        return written;
-    }
-    LogInfo(ctx, "Top 128KB written via redirect");
-    phase.Update(2);
-
-    Result<bytes::Bytes> verify_top = ReadFlashRange(ctx, kTopRegionStart, kTopRegionLength);
-    if (!verify_top.has_value())
-    {
-        return std::unexpected(verify_top.error());
-    }
-    if (!std::ranges::equal(*verify_top, wanted_top))
-    {
-        LogError(ctx, "Top 128KB verify failed after redirect write");
-        return Fail(ErrorKind::kBadResponse, "top region verify mismatch");
-    }
-    LogInfo(ctx, "Top 128KB verified");
-    phase.Complete();
-
+    prepare.Complete();
     return {};
 }
 
@@ -516,44 +512,30 @@ Status WriteMem(Ctx& ctx, const FlashPlan& plan, bytes::ByteView rom, PhaseSeque
     using namespace mitsu_colt_can;
 
     const std::uint32_t writable_end = plan.TransferRegion().start + plan.TransferRegion().length;
-    const bool includes_top_region = writable_end == mitsu_colt_can::kFullRomSize;
-    const std::uint32_t page_write_end = includes_top_region ? mitsu_colt_can::kTopRegionStart : writable_end;
+    const bool includes_top_region = writable_end == kFullRomSize;
+    const std::uint32_t page_write_end = includes_top_region ? kTopRegionStart : writable_end;
 
-    // The legacy 512 KiB flow must compare and, if needed, bootstrap the top
-    // 128 KiB. A 384 KiB image has no top region, so it proceeds directly to
-    // the stock page helpers.
+    // Empty unless this protocol reaches the top region and it differs.
+    bytes::ByteView top;
     if (includes_top_region)
     {
-        if (const Status bootstrapped = EnsureTopRegionWritten(ctx, plan, rom, phases); !bootstrapped.has_value())
+        const Result<bytes::ByteView> changed = ChangedTopRegion(ctx, rom, phases);
+        if (!changed.has_value())
         {
-            return bootstrapped;
+            return std::unexpected(changed.error());
         }
+        top = *changed;
     }
 
-    PhaseReporter prepare = phases.Start("Prepare userspace", 2);
-
-    LogInfo(ctx, std::format("Uploading erase-page routine to RAM 0x{:x}...", kEraseRoutineRamAddr));
-    if (const Status uploaded = UploadAndCommit(ctx, kEraseRoutineRamAddr, kErasePageRoutine); !uploaded.has_value())
+    if (const Status prepared = UploadFlashRoutines(ctx, !top.empty(), phases); !prepared.has_value())
     {
-        LogError(ctx, "Erase-page routine upload failed");
-        return uploaded;
+        return prepared;
     }
-    LogInfo(ctx, "Erase page uploaded");
-    prepare.Update(1);
 
-    LogInfo(ctx, std::format("Uploading write-page routine to RAM 0x{:x}...", kWriteRoutineRamAddr));
-    if (const Status uploaded = UploadAndCommit(ctx, kWriteRoutineRamAddr, kWritePageRoutine); !uploaded.has_value())
-    {
-        LogError(ctx, "Write-page routine upload failed");
-        return uploaded;
-    }
-    LogInfo(ctx, "Write page uploaded");
-    prepare.Complete();
-
-    PhaseReporter erase = phases.Start("Erase userspace", 1);
+    PhaseReporter erase = phases.Start("Erase flash", 1);
 
     // --- HIGH RISK STEP --- The 12-byte ServiceRequestReflash(0x3B) payload
-    // unlock_and_erase sends below is carried over verbatim from
+    // UnlockAndErase sends below is carried over verbatim from
     // externals/livemonitor/obdsessionwidget.cpp:180-181, where the original
     // author's own comment reads "caused bootloader lockup" during their
     // testing. Only attempt this on a bench/spare ECU with a recovery path
@@ -565,24 +547,36 @@ Status WriteMem(Ctx& ctx, const FlashPlan& plan, bytes::ByteView rom, PhaseSeque
         LogInfo(ctx, "Erase trigger canceled by user");
         return Fail(ErrorKind::kCancelled, "erase trigger was not confirmed");
     }
-
-    if (const Status erased = UnlockAndErase(ctx, ""); !erased.has_value())
+    if (const Status erased = UnlockAndErase(ctx); !erased.has_value())
     {
         return erased;
     }
-    LogInfo(ctx, "Userspace flash erased");
+    LogInfo(ctx, "Flash erased");
     erase.Complete();
 
-    // Extended to stop at the capacity snapshotted in the selected protocol
-    // plan.
-    LogInfo(ctx, std::format("Writing ROM userspace 0x{:x}-0x{:x}...", kUserspaceStart, page_write_end));
     const bytes::ByteView userspace = rom.subspan(kUserspaceStart, page_write_end - kUserspaceStart);
-    PhaseReporter write = phases.Start("Write userspace", static_cast<int>(userspace.size()) + 1);
-    if (const Status written = UploadAndCommit(ctx, kUserspaceStart, userspace, &write); !written.has_value())
+    PhaseReporter write = phases.Start("Write flash", static_cast<int>(top.size() + userspace.size()) + 1);
+
+    // The top region goes first: the high guard word, last in userspace, is
+    // what lets the ECU leave its bootloader, so an interrupted write stays
+    // recoverable.
+    if (!top.empty())
+    {
+        if (const Status written = WriteTopRegion(ctx, top, write); !written.has_value())
+        {
+            return written;
+        }
+    }
+
+    LogInfo(ctx, std::format("Writing ROM userspace 0x{:x}-0x{:x}...", kUserspaceStart, page_write_end));
+    if (const Status written = UploadAndCommit(ctx, kUserspaceStart, userspace, CommitCheck::kFull, &write,
+                                               static_cast<std::uint32_t>(top.size()));
+        !written.has_value())
     {
         LogError(ctx, "ROM userspace write failed");
         return written;
     }
+    write.Complete();
     LogInfo(ctx, "Userspace flash written");
 
     PhaseReporter verify = phases.Start("Verify userspace", static_cast<int>(userspace.size()) + 1);

@@ -2834,9 +2834,7 @@ std::vector<ColtWriteCase> ColtWriteCases()
          0x80000,
          {{FlashPromptKind::kBegin, {}},
           {FlashPromptKind::kColtEraseTrigger,
-           {{"capacity_kib", "512"}, {"writable_start_hex", "0x8000"}, {"rom_end_hex", "0x80000"}}},
-          {FlashPromptKind::kColtTopRegionBootstrap,
-           {{"top_region_start_hex", "0x60000"}, {"rom_end_hex", "0x80000"}}}}},
+           {{"capacity_kib", "512"}, {"writable_start_hex", "0x8000"}, {"rom_end_hex", "0x80000"}}}}},
     };
 }
 

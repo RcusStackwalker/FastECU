@@ -95,19 +95,9 @@ TEST(MitsuColtM32rCanPlan, WritePlansUseTheCapacitySpecificRangeAndConfirmations
         EXPECT_EQ(plan->TransferRegion().length, test.size - 0x8000U) << test.id;
         ASSERT_THAT(plan->Image(), Optional(_)) << test.id;
         EXPECT_EQ(plan->Image()->size(), test.size) << test.id;
-        if (test.size == 0x80000)
-        {
-            EXPECT_THAT(plan->Confirmations(),
-                        testing::ElementsAre(Field(&ConfirmationSpec::id, ConfirmationSpec::Id::kEraseTrigger),
-                                             Field(&ConfirmationSpec::id, ConfirmationSpec::Id::kTopRegionBootstrap)))
-                << test.id;
-        }
-        else
-        {
-            EXPECT_THAT(plan->Confirmations(),
-                        testing::ElementsAre(Field(&ConfirmationSpec::id, ConfirmationSpec::Id::kEraseTrigger)))
-                << test.id;
-        }
+        EXPECT_THAT(plan->Confirmations(),
+                    testing::ElementsAre(Field(&ConfirmationSpec::id, ConfirmationSpec::Id::kEraseTrigger)))
+            << test.id;
     }
 }
 
@@ -179,13 +169,10 @@ TEST(MitsuColtM32rCanPlan, WriteConfirmationsCarryStableGeometryArguments)
                                           bytes::Bytes(0x80000));
 
     ASSERT_THAT(plan, fastecu::testing::IsOk());
-    ASSERT_EQ(plan->Confirmations().size(), 2U);
+    ASSERT_EQ(plan->Confirmations().size(), 1U);
     EXPECT_EQ(plan->Confirmations()[0].arguments,
               (std::vector<std::pair<std::string, std::string>>{
                   {"capacity_kib", "512"}, {"writable_start_hex", "0x8000"}, {"rom_end_hex", "0x80000"}}));
-    EXPECT_EQ(plan->Confirmations()[1].arguments,
-              (std::vector<std::pair<std::string, std::string>>{{"top_region_start_hex", "0x60000"},
-                                                                {"rom_end_hex", "0x80000"}}));
 }
 
 } // namespace

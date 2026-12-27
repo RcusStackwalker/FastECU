@@ -218,18 +218,14 @@ PromptQuestion FlashDialog::promptQuestion(const FlashPromptStep& prompt)
                "%2-%3 is writable, so the ECU bootloader will remain unchanged.\n\nAbout to send the flash-erase "
                "trigger command. This exact sequence is known to have locked up the bootloader during the original "
                "implementation's testing. Only continue if this is a bench/spare ECU with a recovery path available. "
-               "Cancellation after erase can leave an incomplete image requiring recovery.\n\nContinue?")
-                .arg(arg("capacity_kib"), arg("writable_start_hex"), arg("rom_end_hex")),
-            QMessageBox::Yes);
-    case FlashPromptKind::kColtTopRegionBootstrap:
-        return confirm(
-            true, tr("Top 128KB bootstrap"),
-            tr("The top 128KB (%1-%2) may not match the ROM being written. If it does not, it needs a one-time "
-               "bootstrap pass through custom erase/write redirect helpers, outside the range the vendor bootloader "
-               "normally allows. This sends the same high-risk erase trigger sequence used for the main write, once "
-               "then and once more for the main write that follows. Only continue on a bench/spare ECU with a recovery "
-               "path available.\n\nContinue?")
-                .arg(arg("top_region_start_hex"), arg("rom_end_hex")),
+               "Cancellation after erase can leave an incomplete image requiring recovery.%4\n\nContinue?")
+                .arg(arg("capacity_kib"), arg("writable_start_hex"), arg("rom_end_hex"),
+                     arg("capacity_kib") == "512"
+                         ? tr("\n\nIf the top 128 KiB (0x60000-0x80000) differs from the file, it is erased and "
+                              "written in "
+                              "the same pass, using custom helpers for a range the vendor bootloader does not normally "
+                              "write.")
+                         : QString()),
             QMessageBox::Yes);
     case FlashPromptKind::kInspectRead:
         return {.title = tr("Downloaded EEPROM content"),
