@@ -2,6 +2,7 @@
 
 #include <format>
 #include <optional>
+#include <ostream>
 #include <string_view>
 #include <utility>
 
@@ -104,7 +105,7 @@ void BenchSession::RecordingChannel::Trace(std::string_view direction, bytes::By
     {
         *trace_ << std::format(" {:02x}", byte);
     }
-    *trace_ << std::endl;
+    *trace_ << '\n' << std::flush;
 }
 
 Status BenchSession::RecordingChannel::Send(bytes::ByteView pdu, const ICancellationToken& cancellation)

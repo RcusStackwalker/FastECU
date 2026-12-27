@@ -134,7 +134,7 @@ TEST(BenchArgs, ParsesTheTracePath)
 {
     const auto parsed = Parse({"--trace", "run.log", "connect"});
 
-    ASSERT_TRUE(parsed.has_value()) << parsed.error().detail;
+    ASSERT_THAT(parsed, fastecu::testing::IsOk());
     EXPECT_EQ(parsed->options.trace_path, "run.log");
 }
 

@@ -500,6 +500,7 @@ TEST(BenchCommands, RedirectRoutineNamesAreGone)
 {
     for (const char *name : {"erase-redirect", "write-redirect"})
     {
+        SCOPED_TRACE(name);
         Harness harness;
         const auto outcome = harness.Run(DestructiveStep(CommandId::kUploadRoutine, {name}));
         ASSERT_FALSE(outcome.ok);
