@@ -74,6 +74,16 @@ extern const std::array<bytes::Byte, kWriteRoutineSize> kWritePageRoutine;
 extern const std::array<bytes::Byte, kEraseRoutineSize> kEraseRedirectRoutine;
 extern const std::array<bytes::Byte, kWriteRoutineSize> kWriteRedirectRoutine;
 
+// Single-erase 512 KiB helpers. The erase sweep calls kEraseCombinedRoutine
+// once per userspace block; the first two calls also erase the two top blocks.
+// kWriteTopRoutine programs logical [0x8000,0x28000) at +0x58000 and points the
+// bootloader's own read-back and block sum at that physical address, so no
+// carrier copy is needed. Both match the stock slot sizes and checksums, which
+// the bootloader requires. Built from
+// mmc-patches/m32r/47110032/reflash/{erase_combined,write_top}32170.S.
+extern const std::array<bytes::Byte, kEraseRoutineSize> kEraseCombinedRoutine;
+extern const std::array<bytes::Byte, kWriteRoutineSize> kWriteTopRoutine;
+
 // sk = (pk * 135 + 1542) mod 65536. Mitsubishi-specific; ported from
 // ObdSessionInitCommandSequence::messageCallbackCustomAction in
 // externals/livemonitor/obdengine.cpp. Different from (and not compatible
@@ -104,6 +114,11 @@ std::vector<bytes::Bytes> BuildTransferDataFrames(bytes::ByteView payload);
 // SID 0x31/225: [SID][225][selector]. selector = 2 if targetStart < 0x800000
 // ("flash"), else 1 ("memory") — matches obdengine.cpp's "flash/memory fun".
 std::array<bytes::Byte, 3> BuildRoutineCheckCrc(std::uint32_t target_start);
+
+// SID 0x31/225 selector 1 after a flash block: compares the block sum only.
+// Selector 2 also requires both userspace guard words, so it fails while
+// userspace is erased (colt_commented.S 0x5b08).
+std::array<bytes::Byte, 3> BuildRoutineCheckBlockSum();
 
 // SID 0x31/224, bare 2 bytes, no selector byte. Source comment: "causes reflash".
 std::array<bytes::Byte, 2> BuildRoutineErase();

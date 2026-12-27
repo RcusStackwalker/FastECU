@@ -1,6 +1,8 @@
 #include <QCoreApplication>
 
 #include <cstddef>
+#include <format>
+#include <fstream>
 #include <functional>
 #include <iostream>
 #include <memory>
@@ -89,8 +91,18 @@ class DesktopBenchEnvironment final : public IBenchEnvironment
             return std::unexpected(transport.error());
         }
 
+        if (!options.trace_path.empty())
+        {
+            trace_.open(options.trace_path, std::ios::trunc);
+            if (!trace_.is_open())
+            {
+                return fastecu::Fail(fastecu::ErrorKind::kInvalidConfig,
+                                     std::format("cannot open trace file: {}", options.trace_path));
+            }
+        }
+
         session_.emplace(std::move(*transport), kCanConfig.request_id, kCanConfig.response_id, clock_, events_,
-                         cancellation_, options.vendor_ext);
+                         cancellation_, options.vendor_ext, trace_.is_open() ? &trace_ : nullptr);
         if (connect_implicitly)
         {
             const Status connected = session_->Connect();
@@ -114,6 +126,7 @@ class DesktopBenchEnvironment final : public IBenchEnvironment
     const fastecu::ICancellationToken& cancellation_;
     StderrEventSink events_;
     QtClock clock_;
+    std::ofstream trace_;
     std::optional<BenchSession> session_;
     TrafficEvidence last_setup_traffic_;
 };

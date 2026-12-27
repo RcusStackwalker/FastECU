@@ -16,6 +16,9 @@ using namespace std::chrono_literals;
 
 constexpr uds::ExchangePolicy kRoutinePolicy{.read_timeout = 500ms};
 constexpr uds::ExchangePolicy kSlowPolicy{.read_timeout = 3000ms};
+// The bootloader sends one responsePending and then stays silent for the whole
+// erase sweep, so the wait after it has to outlast every block.
+constexpr uds::ExchangePolicy kErasePolicy{.read_timeout = 3000ms, .pending_timeout = 20000ms};
 constexpr std::uint64_t kMaxWireU24 = 0xFFFFFF;
 
 Status ValidateWireRange(std::uint32_t address, std::uint64_t length, std::string_view subject)
@@ -129,17 +132,17 @@ Result<RoutineSlot> FindRoutineSlot(std::string_view name)
     {
         return RoutineSlot{name, kErasePageRoutine, kEraseRoutineRamAddr, true};
     }
-    if (name == "erase-redirect")
+    if (name == "erase-combined")
     {
-        return RoutineSlot{name, kEraseRedirectRoutine, kEraseRoutineRamAddr, true};
+        return RoutineSlot{name, kEraseCombinedRoutine, kEraseRoutineRamAddr, true};
     }
     if (name == "write-page")
     {
         return RoutineSlot{name, kWritePageRoutine, kWriteRoutineRamAddr, false, true};
     }
-    if (name == "write-redirect")
+    if (name == "write-top")
     {
-        return RoutineSlot{name, kWriteRedirectRoutine, kWriteRoutineRamAddr, false, true};
+        return RoutineSlot{name, kWriteTopRoutine, kWriteRoutineRamAddr, false, true};
     }
     return Fail(ErrorKind::kInvalidConfig, std::format("unknown routine: {}", name));
 }
@@ -149,7 +152,8 @@ Result<RoutineSlot> FindRoutineSlot(std::string_view name)
 // checksum at kCrcTransferAddress, then a RoutineControl 225 CRC check on
 // `addr`. RequestDownload and TransferData match the desktop executor's 500ms
 // policy; only the final CRC check uses the 3000ms slow policy.
-Status Upload(BenchContext& context, CommandOutcome& outcome, std::uint32_t addr, bytes::ByteView payload)
+Status Upload(BenchContext& context, CommandOutcome& outcome, std::uint32_t addr, bytes::ByteView payload,
+              bool sum_only)
 {
     if (const Status valid = ValidateWireRange(addr, payload.size(), "download"); !valid.has_value())
     {
@@ -186,7 +190,8 @@ Status Upload(BenchContext& context, CommandOutcome& outcome, std::uint32_t addr
         return sent;
     }
 
-    const auto crc_check = mitsu_colt_can::BuildRoutineCheckCrc(addr);
+    const auto crc_check =
+        sum_only ? mitsu_colt_can::BuildRoutineCheckBlockSum() : mitsu_colt_can::BuildRoutineCheckCrc(addr);
     const Result<bytes::Bytes> crc_reply = Exchange(context, outcome, crc_check, kSlowPolicy);
     if (!crc_reply.has_value())
     {
@@ -206,9 +211,9 @@ Status Upload(BenchContext& context, CommandOutcome& outcome, std::uint32_t addr
 // they echo and how the status decodes.
 template <typename Decode>
 Status RoutineWithStatus(BenchContext& context, CommandOutcome& outcome, bytes::ByteView pdu, bytes::Byte routine,
-                         Decode decode)
+                         Decode decode, const uds::ExchangePolicy& policy = kSlowPolicy)
 {
-    const Result<bytes::Bytes> reply = Exchange(context, outcome, pdu, kSlowPolicy);
+    const Result<bytes::Bytes> reply = Exchange(context, outcome, pdu, policy);
     if (!reply.has_value())
     {
         return std::unexpected(reply.error());
@@ -350,6 +355,11 @@ Result<PreparedStep> PreparePdu(const CommandSpec& spec, const StepSpec& step, P
 
 Result<PreparedStep> PrepareDownload(IBenchFiles& files, const StepSpec& step, PreparedStep prepared)
 {
+    if (step.args.size() == 3 && step.args[2] != "--sum-only")
+    {
+        return Fail(ErrorKind::kInvalidConfig, "download's extra argument must be --sum-only");
+    }
+    prepared.sum_only = step.args.size() == 3;
     const Result<std::uint32_t> address = ParseU32(step.args[0]);
     if (!address.has_value())
     {
@@ -465,7 +475,7 @@ Status ExecuteUpload(BenchContext& context, const PreparedStep& prepared, Comman
     {
         return Fail(ErrorKind::kInternal, "prepared upload has no payload");
     }
-    if (const Status uploaded = Upload(context, outcome, prepared.address, *prepared.upload_payload);
+    if (const Status uploaded = Upload(context, outcome, prepared.address, *prepared.upload_payload, prepared.sum_only);
         !uploaded.has_value())
     {
         return uploaded;
@@ -550,7 +560,7 @@ Status ExecuteStep(BenchContext& context, const PreparedStep& prepared, CommandO
         return ExecuteUnlock(context, outcome);
     case CommandId::kErase:
         return RoutineWithStatus(context, outcome, mitsu_colt_can::BuildRoutineErase(), mitsu_colt_can::kRoutineErase,
-                                 DecodeEraseReply);
+                                 DecodeEraseReply, kErasePolicy);
     case CommandId::kDownload:
     case CommandId::kUploadRoutine:
         return ExecuteUpload(context, prepared, outcome);

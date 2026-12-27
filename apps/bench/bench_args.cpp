@@ -98,6 +98,12 @@ Status SetTimeout(GlobalOptions& options, std::string_view value)
     return {};
 }
 
+Status SetTrace(GlobalOptions& options, std::string_view value)
+{
+    options.trace_path = value;
+    return {};
+}
+
 Status SetScript(GlobalOptions& options, std::string_view value)
 {
     if (value != "-")
@@ -133,6 +139,7 @@ constexpr std::array kGlobalOptions{
     GlobalOptionSpec{.name = "--stats", .apply = SetFlag<&GlobalOptions::stats>},
     GlobalOptionSpec{.name = "--port", .takes_value = true, .apply = ApplyPortOption},
     GlobalOptionSpec{.name = "--timeout", .takes_value = true, .apply = SetTimeout},
+    GlobalOptionSpec{.name = "--trace", .takes_value = true, .apply = SetTrace},
     GlobalOptionSpec{.name = "--script", .takes_value = true, .apply = SetScript},
 };
 

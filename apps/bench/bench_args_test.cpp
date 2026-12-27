@@ -130,15 +130,23 @@ TEST(BenchArgs, RejectsKnownDestructivePdusThroughDiagnosticCommands)
     }
 }
 
+TEST(BenchArgs, ParsesTheTracePath)
+{
+    const auto parsed = Parse({"--trace", "run.log", "connect"});
+
+    ASSERT_TRUE(parsed.has_value()) << parsed.error().detail;
+    EXPECT_EQ(parsed->options.trace_path, "run.log");
+}
+
 TEST(BenchArgs, PassesUploadRoutineFromThroughAsOrdinaryArguments)
 {
-    const auto parsed = Parse({"upload-routine", "erase-redirect", "--from", "custom.bin", "--destructive"});
+    const auto parsed = Parse({"upload-routine", "erase-combined", "--from", "custom.bin", "--destructive"});
 
     ASSERT_THAT(parsed, fastecu::testing::IsOk());
     ASSERT_EQ(parsed->steps.size(), 1U);
     EXPECT_EQ(parsed->steps[0].id, CommandId::kUploadRoutine);
     EXPECT_TRUE(parsed->steps[0].destructive_ack);
-    EXPECT_EQ(parsed->steps[0].args, (std::vector<std::string>{"erase-redirect", "--from", "custom.bin"}));
+    EXPECT_EQ(parsed->steps[0].args, (std::vector<std::string>{"erase-combined", "--from", "custom.bin"}));
 }
 
 TEST(BenchArgs, RejectsUnknownCommands)

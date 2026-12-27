@@ -54,34 +54,34 @@ each — not a paraphrase of whether it "looked right."
 
 ## 3. Destructive qualification
 
-**Redirect routines are bench-qualified with a carrier-verification caveat.**
+**Single-erase helpers.** `erase-combined` erases the userspace blocks and the
+two top blocks in one erase trigger. `write-top` programs logical
+`0x8000`-`0x28000` at `0x60000`-`0x80000` and points the bootloader's own
+read-back and block sum at the physical address, so no carrier copy is needed.
+Both match the stock slot sizes and checksums, which the bootloader requires.
+Download the top region with `--sum-only`: the ordinary CRC check also requires
+both userspace guard words, which are erased at that point.
 
-- [x] `erase-redirect`: 160-byte upload and top-128-KiB erase verified on a
-      spare 47110032 ECU on 2026-08-21.
-- [x] `write-redirect`: 176-byte, checksum-`0x4eae` routine verified by writing
-      and reading back all of `0x60000..0x7ffff`; the 128-KiB source and ECU
-      dump both had SHA-256
-      `09d69fe0357997a97a843d1d8e16926d23d5941223a92fd6172d698119711380`.
+Full 512 KiB write in one session:
 
-  The bootloader verifies each programmed page against the original logical
-  RequestDownload address after the RAM helper returns. The redirect helper
-  maps logical `0x8000` to physical `0x60000`, but the verifier still reads
-  `0x8000`. Therefore an ordinary redirect download returns NRC `0x71` when
-  carrier and target payloads differ, even when the physical write succeeds.
-  Qualification used the same 128-KiB payload at carrier `0x8000..0x27fff`
-  before invoking `write-redirect`; all 512 redirected page transfers were
-  then accepted. The carrier was erased and restored from the real userspace
-  image afterward. Do not interpret NRC `0x71` as proof that this helper failed,
-  and do not use redirect download with arbitrary carrier contents if a positive
-  TransferData acknowledgement is required.
+```sh
+./bazel-bin/apps/bench/fastecu-bench --trace run.trace \
+  upload-routine erase-combined --destructive : \
+  upload-routine write-top --destructive : \
+  unlock --destructive : erase --destructive : \
+  download 0x8000 top.bin --sum-only --destructive : \
+  upload-routine write-page --destructive : \
+  download 0x8000 userspace.bin --destructive
+```
 
-  `MitsuColtM32rCanExecutor` now read-verifies the full logical carrier against
-  the desired top payload before it uploads either helper, unlocks, or erases,
-  and refuses the bootstrap with `ErrorKind::kInvalidConfig` on a mismatch. That
-  refusal happens before anything destructive, so a carrier that would have
-  produced NRC `0x71` mid-write no longer leaves the top bank erased.
+The bootloader refuses TransferData with NRC `0x22` until an erase has
+succeeded, so the write helper cannot be tried without erasing first.
 
-  **Retained evidence.** The readback files under
+**Earlier redirect helpers (removed).** `erase-redirect` and `write-redirect`
+were verified on a spare 47110032 ECU on 2026-08-21, with the top payload
+already present in the carrier window.
+
+  **Retained evidence for that run.** The readback files under
   `/private/tmp/fastecu-bench-verify` reproduce the recorded top-region
   SHA-256 `09d69fe0357997a97a843d1d8e16926d23d5941223a92fd6172d698119711380`
   and userspace SHA-256

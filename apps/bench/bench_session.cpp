@@ -86,12 +86,30 @@ template <typename Request> Status PassVendorChallenge(Request& request)
 }
 } // namespace
 
-BenchSession::RecordingChannel::RecordingChannel(uds::IUdsChannel& inner) : inner_(inner)
+BenchSession::RecordingChannel::RecordingChannel(uds::IUdsChannel& inner, IClock& clock, std::ostream *trace)
+    : inner_(inner), clock_(clock), trace_(trace)
 {
+}
+
+// Flushed per line: the trace matters most when a run ends abruptly.
+void BenchSession::RecordingChannel::Trace(std::string_view direction, bytes::ByteView pdu)
+{
+    if (trace_ == nullptr)
+    {
+        return;
+    }
+    const auto now = std::chrono::duration_cast<std::chrono::milliseconds>(clock_.Now().time_since_epoch()).count();
+    *trace_ << now << ' ' << direction;
+    for (const bytes::Byte byte : pdu)
+    {
+        *trace_ << std::format(" {:02x}", byte);
+    }
+    *trace_ << std::endl;
 }
 
 Status BenchSession::RecordingChannel::Send(bytes::ByteView pdu, const ICancellationToken& cancellation)
 {
+    Trace("TX", pdu);
     return inner_.Send(pdu, cancellation);
 }
 
@@ -102,6 +120,7 @@ Result<std::optional<bytes::Bytes>> BenchSession::RecordingChannel::Receive(std:
     if (result.has_value() && result->has_value())
     {
         last_rx_ = **result;
+        Trace("RX", last_rx_);
     }
     return result;
 }
@@ -118,10 +137,10 @@ const bytes::Bytes& BenchSession::RecordingChannel::LastRx() const
 
 BenchSession::BenchSession(std::unique_ptr<flash::ICanFlashTransport> transport, std::uint32_t request_id,
                            std::uint32_t response_id, IClock& clock, IEventSink& events,
-                           const ICancellationToken& cancellation, bool vendor_challenge)
-    : transport_(std::move(transport)), channel_(*transport_, request_id, response_id), recording_channel_(channel_),
-      clock_(clock), client_(recording_channel_, clock, events), cancellation_(cancellation),
-      vendor_challenge_(vendor_challenge)
+                           const ICancellationToken& cancellation, bool vendor_challenge, std::ostream *trace)
+    : transport_(std::move(transport)), channel_(*transport_, request_id, response_id),
+      recording_channel_(channel_, clock, trace), clock_(clock), client_(recording_channel_, clock, events),
+      cancellation_(cancellation), vendor_challenge_(vendor_challenge)
 {
 }
 
