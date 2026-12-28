@@ -234,6 +234,9 @@ listens on the loopback address only and is a development tool, not a feature.
    **Implemented 2026-12-28** in `src/core_api`; it has not run on hardware.
 3. Android app with read only. Gate: 512 KiB read of the spare 47110032 ECU
    matches a desktop read.
+   **Implemented 2026-12-28, emulator only**; the
+   [read checklist](../../checklists/android-colt-read-checklist.md) lists the runs
+   still missing.
 4. Android write. Gate: a write to the spare ECU, confirmed by a separate
    desktop read, plus a recovery write after unplugging the adapter mid-write.
 
