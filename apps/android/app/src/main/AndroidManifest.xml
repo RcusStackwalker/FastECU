@@ -28,7 +28,7 @@
             </intent-filter>
         </activity>
         <service
-            android:name=".run.ReadService"
+            android:name=".run.RunService"
             android:exported="false"
             android:foregroundServiceType="connectedDevice" />
     </application>

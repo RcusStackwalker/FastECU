@@ -16,11 +16,13 @@ import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
-import io.github.rcusstackwalker.fastecu.core.ColtRom
 import io.github.rcusstackwalker.fastecu.run.DocumentPlace
-import io.github.rcusstackwalker.fastecu.run.ReadService
-import io.github.rcusstackwalker.fastecu.ui.ReadActions
-import io.github.rcusstackwalker.fastecu.ui.ReadScreen
+import io.github.rcusstackwalker.fastecu.run.DocumentSource
+import io.github.rcusstackwalker.fastecu.run.Job
+import io.github.rcusstackwalker.fastecu.run.RunRequest
+import io.github.rcusstackwalker.fastecu.run.RunService
+import io.github.rcusstackwalker.fastecu.ui.RunActions
+import io.github.rcusstackwalker.fastecu.ui.RunScreen
 import io.github.rcusstackwalker.fastecu.ui.suggestedName
 import java.time.LocalDateTime
 
@@ -32,16 +34,17 @@ class MainActivity : ComponentActivity() {
             uri?.let { app.saver.save(DocumentPlace(contentResolver, it)) }
         }
 
-    // Without this permission the read still runs; only its notification is hidden.
+    // Without this permission a run still works; only its notification is hidden.
     private val allowNotifications = registerForActivityResult(RequestPermission()) {}
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         val actions =
-            ReadActions(
-                read = ::read,
-                answerStart = app.controller::answer,
+            RunActions(
+                start = ::start,
+                open = { app.opener.open(DocumentSource(contentResolver, it)) },
+                answer = app.controller::answer,
                 cancel = app.controller::cancel,
                 save = ::save,
                 shareLog = ::shareLog,
@@ -49,20 +52,22 @@ class MainActivity : ComponentActivity() {
             )
         setContent {
             val state by app.controller.state.collectAsState()
+            val picked by app.opener.picked.collectAsState()
             MaterialTheme(if (isSystemInDarkTheme()) darkColorScheme() else lightColorScheme()) {
-                ReadScreen(state, app.adapters, actions)
+                RunScreen(state, picked, app.adapters, actions)
             }
         }
     }
 
-    private fun read(rom: ColtRom, adapter: Int) {
+    private fun start(job: Job, adapter: Int) {
+        app.opener.done()
         if (
             Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
                 checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
         ) {
             allowNotifications.launch(Manifest.permission.POST_NOTIFICATIONS)
         }
-        ReadService.start(this, rom, adapter)
+        RunService.start(app, RunRequest(job, app.adapters[adapter]))
     }
 
     private fun save() {

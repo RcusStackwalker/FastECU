@@ -2,7 +2,7 @@
 <resources>
     <string name="app_name">FastECU</string>
 
-    <string name="title">Read a Colt ROM</string>
+    <string name="title">Colt ROM</string>
     <string name="adapter">Adapter</string>
     <string name="adapter_ready">Ready</string>
     <string name="adapter_absent">Not connected</string>
@@ -35,8 +35,37 @@
 
     <string name="read_cancelled">The read was cancelled. The ECU was not changed.</string>
     <string name="failed_disconnected">The adapter was disconnected. The ECU was not changed. Reconnect it and read again.</string>
+    <string name="write_rom">Write ROM…</string>
+    <string name="opening_file">Opening the file…</string>
+    <string name="wrong_size">This file cannot be a Colt ROM. A Colt ROM is exactly 384 or 512 KiB.</string>
+    <string name="unreadable">The file could not be read.</string>
+
+    <string name="confirm_write_title">Ready to write?</string>
+    <string name="confirm_write">Turn the ignition on. Keep the phone, adapter and battery connected until the write ends. Use only a bench or spare ECU that you can recover another way.</string>
+    <string name="continue_button">Continue</string>
+    <string name="erase_title">Erase the ECU and write this ROM?</string>
+    <string name="file_details">%1$s, %2$d KiB</string>
+    <string name="erase_range">Bytes %1$s to %2$s are erased and written. The bootloader below %1$s stays.</string>
+    <string name="erase_warning">Once this starts, the ECU does not work until a write has finished.</string>
+    <string name="checksum_corrected">The checksum of this file was wrong and will be corrected. That is normal for an edited ROM. For an original ROM it means that the file is damaged or is not a Colt ROM.</string>
+    <string name="erase_and_write">Erase and write</string>
+
+    <string name="stop_question">The ECU is erased. If you stop now, it does not work until you write a ROM again.</string>
+    <string name="keep_writing">Keep writing</string>
+    <string name="stop">Stop</string>
+
+    <string name="write_done">The ROM was written. Turn the ignition off and on to start it. The app has not read it back.</string>
+    <string name="needs_write">The write did not finish. The ECU does not work until a ROM is written. Its bootloader is intact. Turn the ignition off, wait 10 seconds, turn it on, then write again.</string>
+    <string name="write_again">Write again</string>
+    <string name="write_another">Write another ROM…</string>
+    <string name="close_question">Close only if this ECU was already recovered another way. The app then forgets the ROM.</string>
+    <string name="go_back">Go back</string>
+    <string name="close_anyway">Close anyway</string>
+    <string name="write_cancelled">The write was cancelled. The ECU was not changed.</string>
+    <string name="failed_write">The write failed before anything was erased. The ECU was not changed.</string>
     <string name="failed_other">The read failed. The ECU was not changed.</string>
 
-    <string name="channel_reading">Reading</string>
+    <string name="channel_runs">Reading and writing</string>
     <string name="notification_reading">Reading the ROM</string>
+    <string name="notification_writing">Writing the ROM</string>
 </resources>

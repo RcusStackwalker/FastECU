@@ -570,4 +570,23 @@ class RunControllerTest {
         await<RunState.Cancelled>()
         assertFalse(answer)
     }
+
+    @Test
+    fun theNotificationCannotStopAnErasedEcu() {
+        val finish = CountDownLatch(1)
+        core.body = erasing {
+            finish.await()
+            RunResult.Written
+        }
+        write()
+        await<RunState.Running> { it.erased }
+        controller.cancelUnlessErased()
+        assertFalse(core.isCancelled())
+        finish.countDown()
+        await<RunState.WriteDone>()
+
+        writeUpToTheErase()
+        controller.cancelUnlessErased()
+        await<RunState.Cancelled>()
+    }
 }

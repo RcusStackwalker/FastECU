@@ -87,6 +87,14 @@ class RunController(
             }
         }
 
+    /** For places that cannot ask first. */
+    fun cancelUnlessErased() =
+        synchronized(lock) {
+            if ((state.value as? RunState.Running)?.erased != true) {
+                cancel()
+            }
+        }
+
     /** The ROM behind [RunState.ReadDone]. */
     fun rom(): ByteArray? = synchronized(lock) { rom }
 
