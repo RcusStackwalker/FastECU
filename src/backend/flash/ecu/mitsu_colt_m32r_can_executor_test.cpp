@@ -1250,6 +1250,34 @@ TEST(MitsuColtM32rCanExecutor, ReadRejectsAChunkAnsweredWithTheWrongService)
     EXPECT_THAT(events.logs, Not(Contains(Pair(LogLevel::kInfo, "ROM read complete"))));
 }
 
+TEST(MitsuColtM32rCanExecutor, ReadRejectsAChunkShorterThanRequested)
+{
+    ScriptedCanFlashTransport transport;
+    FakeClock clock;
+    RecordingEventSink events;
+    fastecu::ManualCancellationToken cancellation;
+    MitsuColtM32rCanExecutor executor;
+    auto plan = ReadPlan();
+    ASSERT_THAT(plan, fastecu::testing::IsOk());
+
+    ScriptBootloadHandshake(transport);
+    ScriptFlashRead(transport, 0, 192, 0xA5);
+
+    // The right service, one byte short of the 192 requested. Accepting it
+    // would leave a hole in the image the user saves.
+    bytes::Bytes short_reply = Response({0x63});
+    short_reply.insert(short_reply.end(), 191, 0xA5);
+    transport.Exchange(Request(mitsu_colt_can::BuildReadMemoryByAddress(192, 192)), short_reply);
+
+    ASSERT_THAT(executor.Execute(*plan, transport, clock, cancellation, events),
+                fastecu::testing::IsErrWith(ErrorKind::kBadResponse, HasSubstr("read chunk rejected")));
+    // Nothing is read after the rejected chunk.
+    EXPECT_TRUE(transport.ScriptConsumed());
+    EXPECT_THAT(events.logs, Contains(Pair(LogLevel::kError, "Wrong response from ECU at 0xc0: expected 192 payload "
+                                                             "bytes, got 191")));
+    EXPECT_THAT(events.logs, Not(Contains(Pair(LogLevel::kInfo, "ROM read complete"))));
+}
+
 // Cancels the token when a chosen log line is emitted, so the
 // stop lands between two exchanges of the write path rather than at
 // readFlashRange()'s own top-of-chunk checkpoint.
