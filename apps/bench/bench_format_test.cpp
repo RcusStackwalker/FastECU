@@ -137,6 +137,28 @@ TEST(BenchFormat, JsonEscapesControlCharactersInDetail)
     EXPECT_EQ(json.find('\f'), std::string::npos);
 }
 
+TEST(BenchFormat, TextEscapesControlCharactersInStepNoteAndDetail)
+{
+    CommandOutcome outcome = EraseFailure();
+    outcome.step = "step\none";
+    outcome.note = "note\rtwo";
+    outcome.error_detail = "detail\x1bthree";
+
+    const std::string text = FormatText(outcome);
+
+    EXPECT_NE(text.find("step\\none\n"), std::string::npos);
+    EXPECT_NE(text.find("note\\rtwo\n"), std::string::npos);
+    EXPECT_NE(text.find("detail\\u001bthree\n"), std::string::npos);
+}
+
+TEST(BenchFormat, EscapeControlCharactersKeepsPrintableTextQuotesAndBackslashes)
+{
+    const std::string text = "C:\\roms\\\"r\xC3\xB6m\".bin";
+
+    EXPECT_EQ(EscapeControlCharacters(text), text);
+    EXPECT_EQ(EscapeControlCharacters("del\x7F"), "del\\u007f");
+}
+
 TEST(BenchFormat, EveryErrorKindGetsADistinctNonZeroExitCode)
 {
     static constexpr auto kKinds = std::to_array<ErrorKind>(

@@ -25,50 +25,49 @@ std::string PackedHex(bytes::ByteView data)
     return out;
 }
 
+void AppendControlEscaped(std::string& out, char character)
+{
+    switch (character)
+    {
+    case '\n':
+        out += "\\n";
+        return;
+    case '\r':
+        out += "\\r";
+        return;
+    case '\t':
+        out += "\\t";
+        return;
+    case '\b':
+        out += "\\b";
+        return;
+    case '\f':
+        out += "\\f";
+        return;
+    default:
+        break;
+    }
+    // Cast through unsigned char first: char may be signed, and a negative
+    // value would break the `< 0x20` test and the hex formatting below.
+    if (const auto byte = static_cast<unsigned char>(character); byte < 0x20 || byte == 0x7F)
+    {
+        out += std::format("\\u{:04x}", byte);
+        return;
+    }
+    out += character;
+}
+
 std::string JsonEscaped(std::string_view text)
 {
     std::string out;
     out.reserve(text.size());
     for (const char character : text)
     {
-        switch (character)
+        if (character == '"' || character == '\\')
         {
-        case '"':
-            out += "\\\"";
-            break;
-        case '\\':
-            out += "\\\\";
-            break;
-        case '\n':
-            out += "\\n";
-            break;
-        case '\r':
-            out += "\\r";
-            break;
-        case '\t':
-            out += "\\t";
-            break;
-        case '\b':
-            out += "\\b";
-            break;
-        case '\f':
-            out += "\\f";
-            break;
-        default:
-            // Every other C0 control character is not valid raw JSON text;
-            // escape it as \u00XX. Cast through unsigned char first: char may
-            // be signed, and a negative value would break the `< 0x20` test
-            // and the hex formatting below.
-            if (const auto byte = static_cast<unsigned char>(character); byte < 0x20)
-            {
-                out += std::format("\\u{:04x}", byte);
-            }
-            else
-            {
-                out += character;
-            }
-            break;
+            out += '\\';
         }
+        AppendControlEscaped(out, character);
     }
     return out;
 }
@@ -93,9 +92,20 @@ std::optional<double> MsPerExchange(const CommandOutcome& outcome)
 
 } // namespace
 
+std::string EscapeControlCharacters(std::string_view text)
+{
+    std::string out;
+    out.reserve(text.size());
+    for (const char character : text)
+    {
+        AppendControlEscaped(out, character);
+    }
+    return out;
+}
+
 std::string FormatText(const CommandOutcome& outcome, bool stats)
 {
-    std::string out = std::format("{}\n", outcome.step);
+    std::string out = std::format("{}\n", EscapeControlCharacters(outcome.step));
     out += std::format("  {} {} ({} ms)\n", outcome.exchange_count,
                        outcome.exchange_count == 1 ? "exchange" : "exchanges", outcome.elapsed_ms);
     if (outcome.exchange_count > 0)
@@ -111,7 +121,7 @@ std::string FormatText(const CommandOutcome& outcome, bool stats)
     }
     if (!outcome.note.empty())
     {
-        out += std::format("  {}\n", outcome.note);
+        out += std::format("  {}\n", EscapeControlCharacters(outcome.note));
     }
     if (outcome.vbatt.has_value())
     {
@@ -137,7 +147,7 @@ std::string FormatText(const CommandOutcome& outcome, bool stats)
     out += outcome.ok ? std::format("  ok ({} ms)\n", outcome.elapsed_ms)
                       : std::format("  FAIL ({}) {}\n",
                                     outcome.error_kind.has_value() ? ToString(*outcome.error_kind) : "Internal",
-                                    outcome.error_detail);
+                                    EscapeControlCharacters(outcome.error_detail));
     return out;
 }
 

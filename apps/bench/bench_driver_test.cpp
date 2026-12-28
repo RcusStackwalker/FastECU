@@ -167,6 +167,28 @@ TEST(BenchDriver, InvalidLaterStepIsRejectedBeforeAnyEarlierDestructiveStep)
     EXPECT_NE(harness.diagnostics.str().find("not a number"), std::string::npos);
 }
 
+TEST(BenchDriver, ControlCharactersInACommandLineErrorCannotForgeADiagnosticLine)
+{
+    Harness harness;
+
+    const int code = harness.Run({"bogus\nforged\x1b[2J"});
+
+    EXPECT_EQ(code, ExitCodeFor(ErrorKind::kInvalidConfig));
+    EXPECT_EQ(harness.diagnostics.str(), "unknown command: bogus\\nforged\\u001b[2J\n");
+}
+
+TEST(BenchDriver, ControlCharactersInAStepErrorCannotForgeAnOutputOrDiagnosticLine)
+{
+    Harness harness;
+
+    const int code = harness.Run({"read", "non\nsense", "1"});
+
+    EXPECT_EQ(code, ExitCodeFor(ErrorKind::kInvalidConfig));
+    EXPECT_EQ(harness.diagnostics.str(), "not a number: non\\nsense\n");
+    EXPECT_NE(harness.output.str().find("read non\\nsense 1\n"), std::string::npos);
+    EXPECT_EQ(harness.output.str().find("non\nsense"), std::string::npos);
+}
+
 TEST(BenchDriver, MissingLaterPayloadIsRejectedBeforeAnyEarlierDestructiveStep)
 {
     Harness harness;
