@@ -211,37 +211,6 @@ Status ConnectBootloader(Ctx& ctx, const MitsuColtM32rCanPlan& family)
     return {};
 }
 
-// One ReadMemoryByAddress round trip: sends the request for `chunk_len`
-// bytes at `addr` and returns the reply's leading `chunk_len` payload
-// bytes, or a typed error. Shared by read_flash_range (which accumulates
-// every chunk into one buffer) and flash_range_matches (which only needs to
-// inspect each chunk before deciding whether to ask for the next).
-Result<bytes::Bytes> ReadOneChunk(Ctx& ctx, std::uint32_t addr, bytes::Byte chunk_len)
-{
-    using namespace mitsu_colt_can;
-
-    Result<bytes::Bytes> received = FatalRequest(ctx, BuildReadMemoryByAddress(addr, chunk_len), kRoutineExchangePolicy,
-                                                 std::format("the flash read at 0x{:x}", addr));
-    if (!received.has_value())
-    {
-        return std::unexpected(received.error());
-    }
-    // The reply must carry the whole chunk it was asked for. A short one is
-    // refused rather than padded -- silently accepting it would leave a hole in
-    // the image the verify pass then blames on the flash write.
-    const bytes::ByteView payload = uds::Payload(*received);
-    if (payload.size() < chunk_len)
-    {
-        LogError(ctx, std::format("Wrong response from ECU at 0x{:x}: expected {} payload "
-                                  "bytes, got {}",
-                                  addr, static_cast<unsigned>(chunk_len), payload.size()));
-        return Fail(ErrorKind::kBadResponse, "read chunk rejected");
-    }
-
-    // Received.mid(5, chunkLen) on the enveloped frame.
-    return bytes::Bytes(payload.begin(), payload.begin() + chunk_len);
-}
-
 // Progress is reported as (bytes done, bytes total) rather than the legacy
 // integer percentage; the dialog converts. This preserves the emission points
 // exactly -- one per chunk, after the chunk is appended.
@@ -260,13 +229,26 @@ Result<bytes::Bytes> ReadFlashRange(Ctx& ctx, std::uint32_t start_addr, std::uin
         const auto chunk_len =
             static_cast<bytes::Byte>(remaining < kFlashReadBlockSize ? remaining : kFlashReadBlockSize);
 
-        Result<bytes::Bytes> chunk = ReadOneChunk(ctx, addr, chunk_len);
-        if (!chunk.has_value())
+        Result<bytes::Bytes> received =
+            FatalRequest(ctx, BuildReadMemoryByAddress(addr, chunk_len), kRoutineExchangePolicy,
+                         std::format("the flash read at 0x{:x}", addr));
+        if (!received.has_value())
         {
-            return std::unexpected(chunk.error());
+            return std::unexpected(received.error());
+        }
+        // The reply must carry the whole chunk it was asked for. A short one is
+        // refused rather than padded -- silently accepting it would leave a
+        // hole in the image the user saves.
+        const bytes::ByteView payload = uds::Payload(*received);
+        if (payload.size() < chunk_len)
+        {
+            LogError(ctx, std::format("Wrong response from ECU at 0x{:x}: expected {} payload "
+                                      "bytes, got {}",
+                                      addr, static_cast<unsigned>(chunk_len), payload.size()));
+            return Fail(ErrorKind::kBadResponse, "read chunk rejected");
         }
 
-        data.insert(data.end(), chunk->begin(), chunk->end());
+        data.insert(data.end(), payload.begin(), payload.begin() + chunk_len);
         addr += chunk_len;
 
         if (progress != nullptr)
@@ -276,42 +258,6 @@ Result<bytes::Bytes> ReadFlashRange(Ctx& ctx, std::uint32_t start_addr, std::uin
     }
 
     return data;
-}
-
-// Compares `wanted.size()` bytes of ECU flash from `start_addr` against
-// `wanted` chunk by chunk, stopping at the first mismatch instead of reading
-// the whole range first and comparing after: the 128KB top region at
-// kFlashReadBlockSize chunks is ~680 round trips, and a real edit is usually
-// confined to part of the range, so this saves most of that whenever a
-// top-region write actually turns out to be needed.
-Result<bool> FlashRangeMatches(Ctx& ctx, std::uint32_t start_addr, bytes::ByteView wanted)
-{
-    using namespace mitsu_colt_can;
-
-    const std::uint32_t length = static_cast<std::uint32_t>(wanted.size());
-    const std::uint32_t end_addr = start_addr + length;
-    for (std::uint32_t addr = start_addr; addr < end_addr;)
-    {
-        const std::uint32_t remaining = end_addr - addr;
-        const auto chunk_len =
-            static_cast<bytes::Byte>(remaining < kFlashReadBlockSize ? remaining : kFlashReadBlockSize);
-
-        Result<bytes::Bytes> chunk = ReadOneChunk(ctx, addr, chunk_len);
-        if (!chunk.has_value())
-        {
-            return std::unexpected(chunk.error());
-        }
-
-        if (const std::uint32_t offset = addr - start_addr;
-            !std::ranges::equal(*chunk, wanted.subspan(offset, chunk_len)))
-        {
-            return false;
-        }
-
-        addr += chunk_len;
-    }
-
-    return true;
 }
 
 // What RoutineControl 225 checks once a block is in flash.
@@ -463,26 +409,6 @@ Status WriteTopRegion(Ctx& ctx, bytes::ByteView top, PhaseReporter& progress)
     return UploadRoutine(ctx, "write", kWriteRoutineRamAddr, kWritePageRoutine);
 }
 
-// The image's top 128 KiB if the ECU holds something else there, or an empty
-// view if it already matches and can be left alone.
-Result<bytes::ByteView> ChangedTopRegion(Ctx& ctx, bytes::ByteView rom, PhaseSequence& phases)
-{
-    using namespace mitsu_colt_can;
-
-    PhaseReporter compare = phases.Start("Compare top region", 1);
-    LogInfo(ctx, std::format("Checking top 128KB (0x{:x}-0x{:x})...", kTopRegionStart, kTopRegionEnd));
-    const bytes::ByteView wanted = rom.subspan(kTopRegionStart, kTopRegionLength);
-    const Result<bool> matches = FlashRangeMatches(ctx, kTopRegionStart, wanted);
-    if (!matches.has_value())
-    {
-        return std::unexpected(matches.error());
-    }
-    LogInfo(ctx, *matches ? "Top 128KB already matches, leaving it alone"
-                          : "Top 128KB differs, it will be erased and written");
-    compare.Complete();
-    return *matches ? bytes::ByteView{} : wanted;
-}
-
 // Uploads the erase and write routines. `with_top` picks the pair that also
 // covers the top region in the same erase trigger as userspace.
 Status UploadFlashRoutines(Ctx& ctx, bool with_top, PhaseSequence& phases)
@@ -515,17 +441,10 @@ Status WriteMem(Ctx& ctx, const FlashPlan& plan, bytes::ByteView rom, PhaseSeque
     const bool includes_top_region = writable_end == kFullRomSize;
     const std::uint32_t page_write_end = includes_top_region ? kTopRegionStart : writable_end;
 
-    // Empty unless this protocol reaches the top region and it differs.
-    bytes::ByteView top;
-    if (includes_top_region)
-    {
-        const Result<bytes::ByteView> changed = ChangedTopRegion(ctx, rom, phases);
-        if (!changed.has_value())
-        {
-            return std::unexpected(changed.error());
-        }
-        top = *changed;
-    }
+    // Always written on the 512 KiB protocols: that takes about 10 s, while
+    // reading 128 KiB to find out whether it changed takes about 100 s.
+    const bytes::ByteView top =
+        includes_top_region ? rom.subspan(kTopRegionStart, kTopRegionLength) : bytes::ByteView{};
 
     if (const Status prepared = UploadFlashRoutines(ctx, !top.empty(), phases); !prepared.has_value())
     {
@@ -599,9 +518,8 @@ Result<FlashExecutionResult> MitsuColtM32rCanExecutor::Run(const MitsuColtM32rCa
                                                            ICanFlashTransport& transport, IClock& clock,
                                                            const ICancellationToken& cancellation, IEventSink& events)
 {
-    const std::uint32_t rom_end = plan.TransferRegion().start + plan.TransferRegion().length;
     const bool read = plan.Operation() == FlashOperation::kRead;
-    PhaseSequence phases(events, read ? 2 : (rom_end == mitsu_colt_can::kFullRomSize ? 5 : 4));
+    PhaseSequence phases(events, read ? 2 : 4);
     PhaseReporter connect = phases.Start(read ? "Connect to ECU" : "Connect", 1);
 
     // The channel owns the 4-byte CAN id envelope and the client owns the
