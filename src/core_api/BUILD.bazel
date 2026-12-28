@@ -19,6 +19,14 @@ cc_library(
     name = "flash_run",
     srcs = ["flash_run.cpp"],
     hdrs = ["flash_run.h"],
+    implementation_deps = [
+        ":host_adapters",
+        "//src/algorithms/protocol",
+        "//src/backend/adapters/steady_clock",
+        "//src/backend/config:builtin_catalog",
+        "//src/backend/config:catalog",
+        "//src/backend/flash/workflow:flash_workflow",
+    ],
     deps = [
         ":fastecu_core_header",
         "//src/backend/flash:flash_executor",
@@ -44,6 +52,19 @@ fastecu_portable_gtest(
     deps = [
         ":fastecu_core",  # keep: the implementation under test
         ":fastecu_core_header",
+        "//src/core_api/testing:simulated_colt",
         "@googletest//:gtest",
+    ],
+)
+
+cc_library(
+    name = "host_adapters",
+    srcs = ["host_adapters.cpp"],
+    hdrs = ["host_adapters.h"],
+    implementation_deps = ["//src/backend/adapters/openport:openport_can_flash_transport"],
+    deps = [
+        ":fastecu_core_header",
+        "//src/backend/flash:flash_transport_source",
+        "//src/backend/ports",
     ],
 )

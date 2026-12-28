@@ -133,10 +133,12 @@ cc_library(
         "//src/algorithms/memory:address",
         "//src/algorithms/memory:memory_map",
     ],
-    # Only the composition root hands the built-in catalog on; tests that
-    # check it against other packages name it too.
+    # Only the composition roots, the desktop app and the C interface, hand
+    # the built-in catalog on; tests that check it against other packages name
+    # it too.
     visibility = [
         "//bazel/layers:apps_desktop",
+        "//bazel/layers:core_api",
         "//bazel/layers:tests",
         # One-off test consumers: each checks every built-in entry against its family.
         "//src/backend/checksum:__pkg__",

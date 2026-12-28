@@ -2,28 +2,50 @@
 // library that implements it can be linked in its place.
 #include "src/core_api/fastecu_core.h"
 
+#include <algorithm>
+#include <chrono>
+#include <cstddef>
 #include <cstdint>
 #include <functional>
 #include <map>
 #include <memory>
+#include <ranges>
 #include <string>
+#include <thread>
 #include <utility>
 #include <vector>
 
 #include <gmock/gmock.h>
 #include <gtest/gtest.h>
 
+#include "src/core_api/testing/simulated_colt.h"
+
 namespace
 {
 
+using core_api_testing::SimulatedColt;
+using ::testing::ElementsAre;
+using ::testing::Field;
 using ::testing::IsEmpty;
 
 constexpr const char *kProtocol384 = "mitsu_ecu_m32r_can";
+constexpr const char *kProtocol512 = "mitsu_ecu_m32r_can_512kb";
+constexpr std::uint32_t kCapacity384 = 0x60000;
+constexpr std::uint32_t kCapacity512 = 0x80000;
 
 struct Prompt
 {
     std::int32_t kind;
     std::map<std::string, std::string> arguments;
+};
+
+struct Progress
+{
+    std::string phase;
+    std::int32_t index;
+    std::int32_t count;
+    std::int32_t done;
+    std::int32_t total;
 };
 
 // Records every callback. The pipe and the operator can be replaced.
@@ -47,8 +69,15 @@ class RecordingHost
                 },
                 .on_log = [](void *ctx, std::int32_t /*level*/, const char *text)
                 { Self(ctx).logs.emplace_back(text); },
-                .on_progress = [](void *ctx, std::int32_t done, std::int32_t total)
-                { Self(ctx).progress.emplace_back(done, total); },
+                .on_progress =
+                    [](void *ctx, const fe_progress *progress)
+                {
+                    Self(ctx).progress.push_back({.phase = progress->phase,
+                                                  .index = progress->phase_index,
+                                                  .count = progress->phase_count,
+                                                  .done = progress->done,
+                                                  .total = progress->total});
+                },
                 .on_prompt = [](void *ctx, const fe_prompt *prompt) { return Self(ctx).Ask(*prompt); },
                 .on_rom = [](void *ctx, const std::uint8_t *rom, std::uint32_t len)
                 { Self(ctx).roms.emplace_back(rom, rom + len); }};
@@ -61,7 +90,7 @@ class RecordingHost
     int pipe_calls = 0;
     std::vector<Prompt> prompts;
     std::vector<std::string> logs;
-    std::vector<std::pair<std::int32_t, std::int32_t>> progress;
+    std::vector<Progress> progress;
     std::vector<std::vector<std::uint8_t>> roms;
 
   private:
@@ -252,6 +281,254 @@ TEST(FastEcuCore, ACancelBeforeTheRunStopsIt)
     EXPECT_EQ(report.outcome, FE_OUTCOME_CANCELLED);
     EXPECT_EQ(report.error, FE_ERROR_NONE);
     EXPECT_EQ(host.pipe_calls, 0);
+}
+
+// Bytes that differ between neighbours and between pages.
+std::vector<std::uint8_t> CounterPattern(std::uint32_t size)
+{
+    return std::views::iota(std::uint32_t{0}, size) |
+           std::views::transform([](std::uint32_t i)
+                                 { return static_cast<std::uint8_t>(i + (i >> 8U) + (i >> 16U)); }) |
+           std::ranges::to<std::vector>();
+}
+
+auto KindIs(std::int32_t kind)
+{
+    return Field("kind", &Prompt::kind, kind);
+}
+
+// A session whose pipe leads to a simulated adapter and ECU.
+class FastEcuCoreSession : public ::testing::Test
+{
+  protected:
+    void Connect(SimulatedColt& colt)
+    {
+        host_.read = [&colt](std::uint8_t *buf, std::uint32_t cap, std::uint32_t timeout_ms)
+        { return colt.Read(buf, cap, timeout_ms); };
+        host_.write = [&colt](const std::uint8_t *buf, std::uint32_t len) { return colt.Write(buf, len); };
+    }
+
+    RunReport Execute(const fe_request& request)
+    {
+        return RunToEnd(session_.get(), &request);
+    }
+
+    void SetUp() override
+    {
+        ASSERT_NE(session_, nullptr);
+        Connect(colt_);
+    }
+
+    RecordingHost host_;
+    Session session_ = OpenSession(host_);
+    SimulatedColt colt_{CounterPattern(kCapacity512), kCapacity384};
+};
+
+TEST_F(FastEcuCoreSession, ReadsBothCapacities)
+{
+    const std::vector<std::pair<const char *, std::uint32_t>> cases{{kProtocol384, kCapacity384},
+                                                                    {kProtocol512, kCapacity512}};
+    for (const auto& [protocol, capacity] : cases)
+    {
+        SCOPED_TRACE(protocol);
+        SimulatedColt colt(CounterPattern(kCapacity512), capacity);
+        Connect(colt);
+        host_.roms.clear();
+
+        const RunReport report = Execute(ReadRequest(protocol));
+
+        EXPECT_EQ(report.outcome, FE_OUTCOME_SUCCESS);
+        EXPECT_EQ(report.error, FE_ERROR_NONE) << report.detail;
+        ASSERT_EQ(host_.roms.size(), 1U);
+        EXPECT_TRUE(host_.roms[0] == CounterPattern(capacity));
+        EXPECT_TRUE(colt.AdapterClosed());
+    }
+}
+
+TEST_F(FastEcuCoreSession, AReadAsksBeforeTouchingTheAdapter)
+{
+    int pipe_calls_at_prompt = -1;
+    host_.answer = [&](const Prompt&)
+    {
+        pipe_calls_at_prompt = host_.pipe_calls;
+        return FE_RESPONSE_ACCEPT;
+    };
+
+    EXPECT_EQ(Execute(ReadRequest()).outcome, FE_OUTCOME_SUCCESS);
+
+    EXPECT_THAT(host_.prompts, ElementsAre(KindIs(FE_PROMPT_BEGIN)));
+    EXPECT_THAT(host_.prompts[0].arguments, IsEmpty());
+    EXPECT_EQ(pipe_calls_at_prompt, 0);
+}
+
+TEST_F(FastEcuCoreSession, ADeclinedPromptSendsNothing)
+{
+    for (const std::int32_t response : std::vector<std::int32_t>{FE_RESPONSE_DECLINE, 2, -1})
+    {
+        SCOPED_TRACE(response);
+        host_.answer = [response](const Prompt&) { return response; };
+        EXPECT_EQ(Execute(ReadRequest()).outcome, FE_OUTCOME_CANCELLED);
+    }
+    EXPECT_EQ(host_.pipe_calls, 0);
+    EXPECT_THAT(host_.roms, IsEmpty());
+}
+
+TEST_F(FastEcuCoreSession, ACancelDuringAPromptSendsNothing)
+{
+    host_.answer = [this](const Prompt&)
+    {
+        fe_cancel(session_.get());
+        return FE_RESPONSE_ACCEPT;
+    };
+
+    EXPECT_EQ(Execute(ReadRequest()).outcome, FE_OUTCOME_CANCELLED);
+
+    EXPECT_EQ(host_.pipe_calls, 0);
+}
+
+TEST_F(FastEcuCoreSession, ACancelFromAnotherThreadStopsARead)
+{
+    colt_.OnRequest(
+        [this](std::uint8_t)
+        {
+            if (colt_.Requests() == 100)
+            {
+                // Joined here: fe_cancel must not wait for the callback it interrupts.
+                std::thread([this] { fe_cancel(session_.get()); }).join();
+            }
+        });
+
+    EXPECT_EQ(Execute(ReadRequest()).outcome, FE_OUTCOME_CANCELLED);
+
+    EXPECT_EQ(colt_.Requests(), 100);
+    EXPECT_TRUE(colt_.AdapterClosed());
+    EXPECT_THAT(host_.roms, IsEmpty());
+}
+
+// The run went through `phases` in order. Each started at 0, only moved forward
+// and ended complete.
+void ExpectCompleteProgress(const std::vector<Progress>& progress, const std::vector<std::string>& phases)
+{
+    std::vector<std::string> entered;
+    Progress last{.phase = "", .index = 0, .count = 0, .done = 0, .total = 0};
+    for (const Progress& next : progress)
+    {
+        SCOPED_TRACE(next.phase + " " + std::to_string(next.done));
+        if (next.index != last.index)
+        {
+            EXPECT_EQ(last.done, last.total);
+            EXPECT_EQ(next.index, last.index + 1);
+            EXPECT_EQ(next.done, 0);
+            entered.push_back(next.phase);
+        }
+        else
+        {
+            EXPECT_GE(next.done, last.done);
+        }
+        EXPECT_EQ(next.count, static_cast<std::int32_t>(phases.size()));
+        last = next;
+    }
+    EXPECT_EQ(last.done, last.total);
+    EXPECT_EQ(entered, phases);
+}
+
+TEST_F(FastEcuCoreSession, ReportsProgressByPhase)
+{
+    EXPECT_EQ(Execute(ReadRequest()).outcome, FE_OUTCOME_SUCCESS);
+
+    ExpectCompleteProgress(host_.progress, {"Connect to ECU", "Read ROM"});
+}
+
+TEST_F(FastEcuCoreSession, AnUnpluggedAdapterIsDisconnected)
+{
+    colt_.OnRequest(
+        [this](std::uint8_t)
+        {
+            if (colt_.Requests() == 50)
+            {
+                colt_.Disconnect();
+            }
+        });
+
+    const RunReport report = Execute(ReadRequest());
+
+    EXPECT_EQ(report.outcome, FE_OUTCOME_FAILED);
+    EXPECT_EQ(report.error, FE_ERROR_DISCONNECTED) << report.detail;
+    EXPECT_THAT(host_.roms, IsEmpty());
+}
+
+TEST_F(FastEcuCoreSession, AFailedPipeWriteIsDisconnected)
+{
+    host_.write = [](auto...) { return -1; };
+
+    EXPECT_EQ(Execute(ReadRequest()).error, FE_ERROR_DISCONNECTED);
+}
+
+TEST_F(FastEcuCoreSession, ASilentAdapterTimesOut)
+{
+    host_.read = [](std::uint8_t *, std::uint32_t, std::uint32_t timeout_ms)
+    {
+        std::this_thread::sleep_for(std::chrono::milliseconds(timeout_ms));
+        return 0;
+    };
+    const auto start = std::chrono::steady_clock::now();
+
+    const RunReport report = Execute(ReadRequest());
+
+    EXPECT_EQ(report.outcome, FE_OUTCOME_FAILED);
+    EXPECT_EQ(report.error, FE_ERROR_TIMEOUT) << report.detail;
+    EXPECT_LT(std::chrono::steady_clock::now() - start, std::chrono::seconds(5));
+}
+
+TEST_F(FastEcuCoreSession, ARejectedReadIsABadResponse)
+{
+    colt_.RejectService(0x23, 0x22);
+
+    const RunReport report = Execute(ReadRequest());
+
+    EXPECT_EQ(report.outcome, FE_OUTCOME_FAILED);
+    EXPECT_EQ(report.error, FE_ERROR_BAD_RESPONSE) << report.detail;
+    EXPECT_TRUE(colt_.AdapterClosed());
+}
+
+TEST_F(FastEcuCoreSession, AnImpossibleReadCountFails)
+{
+    host_.read = [](std::uint8_t *, std::uint32_t cap, std::uint32_t) { return static_cast<std::int32_t>(cap) + 1; };
+
+    const RunReport report = Execute(ReadRequest());
+
+    EXPECT_EQ(report.outcome, FE_OUTCOME_FAILED);
+    EXPECT_EQ(report.error, FE_ERROR_INTERNAL) << report.detail;
+}
+
+TEST_F(FastEcuCoreSession, ASessionRunsAgain)
+{
+    host_.answer = [this](const Prompt&)
+    {
+        fe_cancel(session_.get());
+        return FE_RESPONSE_DECLINE;
+    };
+    EXPECT_EQ(Execute(ReadRequest()).outcome, FE_OUTCOME_CANCELLED);
+    host_.answer = [](const Prompt&) { return FE_RESPONSE_ACCEPT; };
+
+    EXPECT_EQ(Execute(ReadRequest()).outcome, FE_OUTCOME_SUCCESS);
+
+    EXPECT_EQ(host_.roms.size(), 1U);
+}
+
+TEST_F(FastEcuCoreSession, ASecondRunIsRefused)
+{
+    RunReport inner{};
+    host_.answer = [&](const Prompt&)
+    {
+        inner = Execute(ReadRequest());
+        return FE_RESPONSE_ACCEPT;
+    };
+
+    EXPECT_EQ(Execute(ReadRequest()).outcome, FE_OUTCOME_SUCCESS);
+
+    EXPECT_EQ(inner.outcome, FE_OUTCOME_FAILED);
+    EXPECT_EQ(inner.error, FE_ERROR_INVALID_CONFIG);
 }
 
 } // namespace

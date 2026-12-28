@@ -3,10 +3,22 @@
 #include <algorithm>
 #include <array>
 #include <format>
+#include <memory>
+#include <span>
+#include <string>
 #include <string_view>
 #include <utility>
+#include <variant>
+#include <vector>
 
+#include "src/algorithms/protocol/bytes.h"
+#include "src/backend/adapters/steady_clock/steady_clock.h"
+#include "src/backend/config/builtin_catalog.h"
+#include "src/backend/config/catalog.h"
+#include "src/backend/flash/workflow/flash_workflow.h"
+#include "src/backend/ports/file_repository.h"
 #include "src/backend/ports/result.h"
+#include "src/core_api/host_adapters.h"
 
 namespace fastecu::core_api
 {
@@ -54,6 +66,141 @@ RunResult Failed(Error error)
     return {.outcome = FE_OUTCOME_FAILED, .error = std::move(error)};
 }
 
+std::int32_t OutcomeCode(flash::FlashWorkflowOutcome outcome)
+{
+    switch (outcome)
+    {
+    case flash::FlashWorkflowOutcome::kSucceeded:
+        return FE_OUTCOME_SUCCESS;
+    case flash::FlashWorkflowOutcome::kCancelled:
+        return FE_OUTCOME_CANCELLED;
+    case flash::FlashWorkflowOutcome::kDiscarded:
+        return FE_OUTCOME_DISCARDED;
+    case flash::FlashWorkflowOutcome::kFailed:
+        return FE_OUTCOME_FAILED;
+    }
+    return FE_OUTCOME_FAILED;
+}
+
+// The code of a prompt the C interface has, or nullopt.
+std::optional<std::int32_t> PromptCode(flash::FlashPromptKind kind)
+{
+    if (kind == flash::FlashPromptKind::kBegin)
+    {
+        return FE_PROMPT_BEGIN;
+    }
+    if (kind == flash::FlashPromptKind::kColtEraseTrigger)
+    {
+        return FE_PROMPT_COLT_ERASE;
+    }
+    return std::nullopt;
+}
+
+// The core opens no files, and the accepted protocols need none.
+class NoFiles final : public IFileRepository
+{
+  public:
+    Result<std::vector<std::uint8_t>> Read(std::string_view handle) override
+    {
+        return Fail(ErrorKind::kUnsupported, std::format("the core cannot read file {}", handle));
+    }
+    Status Write(std::string_view handle, std::span<const std::uint8_t> /*data*/) override
+    {
+        return Fail(ErrorKind::kUnsupported, std::format("the core cannot write file {}", handle));
+    }
+};
+
+// Steps one workflow to its end, taking its prompts and attempts to the host.
+class WorkflowRunner
+{
+  public:
+    WorkflowRunner(const fe_host& host, RunCancellation& cancellation) : host_(host), cancellation_(cancellation)
+    {
+    }
+
+    RunResult Run(flash::FlashWorkflowRequest request)
+    {
+        const std::unique_ptr<flash::FlashWorkflow> workflow = flash::FlashWorkflowFactory::TryCreate(
+            std::move(request), {.files = std::make_unique<NoFiles>(),
+                                 .transports = std::make_unique<HostTransportSource>(pipe_, clock_, events_)});
+        if (workflow == nullptr)
+        {
+            return Failed({.kind = ErrorKind::kUnsupported, .detail = "no flash workflow for this protocol"});
+        }
+        while (true)
+        {
+            flash::FlashWorkflowStep step = workflow->Next();
+            if (const auto *prompt = std::get_if<flash::FlashPromptStep>(&step))
+            {
+                workflow->Submit(Ask(*prompt));
+            }
+            else if (const auto *attempt = std::get_if<flash::FlashAttempt>(&step))
+            {
+                workflow->Submit(Attempt(*attempt->attempt));
+            }
+            else if (auto *failure = std::get_if<flash::FlashFailureStep>(&step))
+            {
+                return Failed(std::move(failure->error));
+            }
+            else
+            {
+                return Complete(std::get<flash::FlashCompletedStep>(step));
+            }
+        }
+    }
+
+  private:
+    flash::FlashPromptResponse Ask(const flash::FlashPromptStep& prompt)
+    {
+        const std::optional<std::int32_t> kind = PromptCode(prompt.kind);
+        if (!kind.has_value())
+        {
+            events_.Log(LogLevel::kError, "declined a prompt the C interface has no code for");
+            return flash::FlashPromptResponse::kDecline;
+        }
+        std::vector<fe_argument> arguments;
+        arguments.reserve(prompt.arguments.size());
+        for (const auto& [key, value] : prompt.arguments)
+        {
+            arguments.push_back({.key = key.c_str(), .value = value.c_str()});
+        }
+        const fe_prompt question{.kind = *kind,
+                                 .arguments = arguments.data(),
+                                 .argument_count = static_cast<std::uint32_t>(arguments.size())};
+        const bool accepted = host_.on_prompt(host_.ctx, &question) == FE_RESPONSE_ACCEPT;
+        // The operator may have cancelled while the prompt was open.
+        return accepted && !cancellation_.Cancelled() ? flash::FlashPromptResponse::kAccept
+                                                      : flash::FlashPromptResponse::kDecline;
+    }
+
+    flash::FlashAttemptResult Attempt(flash::BoundFlashAttempt& attempt)
+    {
+        const RunCancellation::Binding binding(cancellation_, attempt);
+        Result<flash::FlashExecutionResult> result = attempt.Run(clock_, cancellation_, events_);
+        if (!result.has_value())
+        {
+            return {.success = false, .error_kind = result.error().kind, .error_detail = result.error().detail};
+        }
+        return {.success = true, .read_bytes = std::move(result->read_bytes), .rom_id = std::move(result->rom_id)};
+    }
+
+    RunResult Complete(const flash::FlashCompletedStep& step)
+    {
+        if (step.outcome == flash::FlashWorkflowOutcome::kSucceeded && step.accepted_read_bytes.has_value())
+        {
+            const bytes::Bytes& rom = *step.accepted_read_bytes;
+            host_.on_rom(host_.ctx, rom.data(), static_cast<std::uint32_t>(rom.size()));
+        }
+        return {.outcome = OutcomeCode(step.outcome), .error = std::nullopt};
+    }
+
+    const fe_host& host_;
+    RunCancellation& cancellation_;
+    SteadyClock clock_;
+    HostBytePipe pipe_{host_};
+    HostEventSink events_{host_};
+};
+
 } // namespace
 
 RunCancellation::Binding::Binding(RunCancellation& cancellation, flash::BoundFlashAttempt& attempt)
@@ -89,17 +236,31 @@ void RunCancellation::Reset()
     cancelled_.store(false);
 }
 
-RunResult RunFlash(const fe_host& /*host*/, const fe_request& request, RunCancellation& cancellation)
+RunResult RunFlash(const fe_host& host, const fe_request& request, RunCancellation& cancellation)
 {
     if (Status valid = CheckRequest(request); !valid.has_value())
     {
         return Failed(std::move(valid).error());
     }
+    const config::ProtocolSpec *protocol = config::BuiltinCatalog().FindProtocol(request.protocol_id);
+    if (protocol == nullptr)
+    {
+        return Failed({.kind = ErrorKind::kInternal, .detail = "the protocol is missing from the catalog"});
+    }
+    if (request.operation == FE_OPERATION_WRITE)
+    {
+        return Failed({.kind = ErrorKind::kUnsupported, .detail = "writing is not implemented"});
+    }
     if (cancellation.Cancelled())
     {
         return {.outcome = FE_OUTCOME_CANCELLED, .error = std::nullopt};
     }
-    return Failed({.kind = ErrorKind::kUnsupported, .detail = "not implemented"});
+    return WorkflowRunner(host, cancellation)
+        .Run({.operation = flash::FlashOperation::kRead,
+              .protocol = *protocol,
+              .image = std::nullopt,
+              .paths = {},
+              .display_filename = {}});
 }
 
 } // namespace fastecu::core_api

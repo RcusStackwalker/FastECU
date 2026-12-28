@@ -100,6 +100,19 @@ extern "C"
         uint32_t argument_count;
     } fe_prompt;
 
+    /*
+     * A run has phase_count phases, numbered from 1. done starts at 0 in each
+     * and never falls within one. Valid only during the callback.
+     */
+    typedef struct fe_progress
+    {
+        const char *phase; /* English name, such as "Erase flash" */
+        int32_t phase_index;
+        int32_t phase_count;
+        int32_t done;
+        int32_t total;
+    } fe_progress;
+
     typedef struct fe_error
     {
         int32_t kind;
@@ -125,7 +138,7 @@ extern "C"
         /* 0 once every byte is accepted, negative on failure. */
         int32_t (*pipe_write)(void *ctx, const uint8_t *buf, uint32_t len, uint32_t timeout_ms);
         void (*on_log)(void *ctx, int32_t level, const char *text);
-        void (*on_progress)(void *ctx, int32_t done, int32_t total);
+        void (*on_progress)(void *ctx, const fe_progress *progress);
         /* Blocks until the operator answers; answer "decline" when they cancel. */
         int32_t (*on_prompt)(void *ctx, const fe_prompt *prompt);
         /* The ROM just read. Called once, only when the read succeeds. */

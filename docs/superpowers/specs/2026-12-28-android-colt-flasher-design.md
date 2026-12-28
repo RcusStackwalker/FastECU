@@ -84,7 +84,8 @@ typedef struct {
     /* 0 once every byte is accepted, negative on failure. */
     int32_t (*pipe_write)(void *ctx, const uint8_t *buf, uint32_t len, uint32_t timeout_ms);
     void (*on_log)(void *ctx, int32_t level, const char *text);
-    void (*on_progress)(void *ctx, int32_t done, int32_t total);
+    /* Phase name, index and count, with done and total within the phase. */
+    void (*on_progress)(void *ctx, const fe_progress *progress);
     /* Blocks until the operator answers. */
     int32_t (*on_prompt)(void *ctx, const fe_prompt *prompt);
     /* Bytes are valid only during the call. */

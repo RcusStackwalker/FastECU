@@ -71,7 +71,8 @@ typedef struct {
     const uint8_t *rom;      /* write only; NULL for a read */
     uint32_t rom_len;
 } fe_request;
-typedef struct { /* the seven members of the design's fe_host sketch, unchanged */ } fe_host;
+typedef struct { const char *phase; int32_t phase_index, phase_count, done, total; } fe_progress;
+typedef struct { /* the seven members of the design's fe_host sketch */ } fe_host;
 
 typedef struct fe_session fe_session;
 fe_session *fe_session_create(const fe_host *host, int32_t adapter_kind);
@@ -202,7 +203,7 @@ The simulator uses no core headers. It follows the Wire reference in the [OpenPo
 | `ADeclinedPromptSendsNothing` | responses 0, 2 and -1: `CANCELLED`, no pipe calls, no `on_rom` |
 | `ACancelDuringAPromptSendsNothing` | `fe_cancel` from `on_prompt`, which then accepts: `CANCELLED`, no pipe calls |
 | `ACancelFromAnotherThreadStopsARead` | cancel at request 100 from a second thread: `CANCELLED`, fewer than 200 requests, `AdapterClosed()`, no `on_rom` |
-| `ProgressOnlyMovesForward` | `done` never falls, and ends equal to `total` |
+| `ReportsProgressByPhase` | phases `Connect to ECU`, `Read ROM`: each starts at 0, never falls and ends equal to `total` |
 | `AnUnpluggedAdapterIsDisconnected` | `DisconnectAtRequest(50)`: `FAILED` / `DISCONNECTED`, no `on_rom` |
 | `ASilentAdapterTimesOut` | reads always 0: `FAILED` / `TIMEOUT` within 5 s |
 | `ARejectedReadIsABadResponse` | `RejectService(0x23, 0x22)`: `FAILED` / `BAD_RESPONSE` |

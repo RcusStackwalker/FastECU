@@ -1,0 +1,9 @@
+load("@rules_cc//cc:cc_library.bzl", "cc_library")
+
+cc_library(
+    name = "simulated_colt",
+    testonly = True,
+    srcs = ["simulated_colt.cpp"],
+    hdrs = ["simulated_colt.h"],
+    visibility = ["//src/core_api:__pkg__"],
+)
