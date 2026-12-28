@@ -6,6 +6,7 @@ import android.app.NotificationManager
 import android.content.Intent
 import android.net.Uri
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
@@ -153,6 +154,16 @@ class ReadFlowTest {
     fun aLostConnectionSaysTheEcuWasNotChanged() {
         startReading(DISCONNECTS)
         waitForText("The adapter was disconnected. The ECU was not changed.")
+    }
+
+    @Test
+    fun theNextReadStartsWithTheSameChoices() {
+        press("384 KiB")
+        startReading(DISCONNECTS)
+        press("Close")
+        waitForText("ROM size")
+        screen.onNodeWithText("Debug: over TCP").assertIsSelected()
+        screen.onNodeWithText("384 KiB").assertIsSelected()
     }
 
     @Test

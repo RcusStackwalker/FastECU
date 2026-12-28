@@ -20,6 +20,8 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.MutableIntState
+import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -51,6 +53,10 @@ class ReadActions(
 
 @Composable
 fun ReadScreen(state: RunState, adapters: List<AdapterSource>, actions: ReadActions) {
+    // Kept here, so that the next read starts with the same choices.
+    val adapter = rememberSaveable { mutableIntStateOf(0) }
+    val rom = rememberSaveable { mutableStateOf(ColtRom.KIB_512) }
+
     Scaffold { insets ->
         Column(
             Modifier.padding(insets).padding(16.dp).fillMaxWidth().verticalScroll(rememberScrollState()),
@@ -58,7 +64,7 @@ fun ReadScreen(state: RunState, adapters: List<AdapterSource>, actions: ReadActi
         ) {
             Text(stringResource(R.string.title), style = MaterialTheme.typography.headlineSmall)
             when (state) {
-                RunState.Idle -> Setup(adapters, actions.read)
+                RunState.Idle -> Setup(adapters, adapter, rom, actions.read)
                 is RunState.ConfirmStart -> ConfirmStart(actions.answerStart)
                 is RunState.Running -> Running(state, actions.cancel)
                 is RunState.ReadDone -> ReadDone(state, actions)
@@ -70,9 +76,14 @@ fun ReadScreen(state: RunState, adapters: List<AdapterSource>, actions: ReadActi
 }
 
 @Composable
-private fun Setup(adapters: List<AdapterSource>, read: (ColtRom, Int) -> Unit) {
-    var adapter by rememberSaveable { mutableIntStateOf(0) }
-    var rom by rememberSaveable { mutableStateOf(ColtRom.KIB_512) }
+private fun Setup(
+    adapters: List<AdapterSource>,
+    chosenAdapter: MutableIntState,
+    chosenRom: MutableState<ColtRom>,
+    read: (ColtRom, Int) -> Unit,
+) {
+    var adapter by chosenAdapter
+    var rom by chosenRom
 
     Text(stringResource(R.string.adapter), style = MaterialTheme.typography.titleMedium)
     adapters.forEachIndexed { index, source ->

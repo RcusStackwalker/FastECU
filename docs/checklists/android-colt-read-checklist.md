@@ -15,7 +15,12 @@ so it does not replace any row of the next table.
 
 | Run | Expected | Result |
 | --- | --- | --- |
-| 512 KiB read, saved from the app | SHA-256 equals the stock ROM's | Not run |
+| 512 KiB read, saved from the app | SHA-256 equals the stock ROM's | **Passed 2026-12-28**, just under 7 minutes |
+
+The passing run used app commit `4d380c56`, an Android 17 (API 37) arm64 emulator on
+macOS, and the spare 47110032 ECU. The file was saved through Android's file
+picker; its SHA-256 in the emulator's Downloads folder was
+`c52e83d190528fc1bf63fb569d7b51b8b363688c5a708f10fb25f4432eff315b`.
 
 ## Phone with a USB-C OTG adapter
 
