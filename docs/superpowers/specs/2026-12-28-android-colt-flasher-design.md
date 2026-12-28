@@ -1,6 +1,6 @@
 # Android Colt flasher proof of concept
 
-Status: proposed. Hardware-facing; nothing here changes a qualification status.
+Status: approved 2026-12-28. Hardware-facing; nothing here changes a qualification status.
 
 ## Intent
 
