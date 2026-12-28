@@ -221,10 +221,8 @@ PromptQuestion FlashDialog::promptQuestion(const FlashPromptStep& prompt)
                "Cancellation after erase can leave an incomplete image requiring recovery.%4\n\nContinue?")
                 .arg(arg("capacity_kib"), arg("writable_start_hex"), arg("rom_end_hex"),
                      arg("capacity_kib") == "512"
-                         ? tr("\n\nIf the top 128 KiB (0x60000-0x80000) differs from the file, it is erased and "
-                              "written in "
-                              "the same pass, using custom helpers for a range the vendor bootloader does not normally "
-                              "write.")
+                         ? tr("\n\nThe top 128 KiB (0x60000-0x80000) is always erased and written too, using "
+                              "custom helpers for a range the vendor bootloader does not normally write.")
                          : QString()),
             QMessageBox::Yes);
     case FlashPromptKind::kInspectRead:
