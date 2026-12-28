@@ -42,6 +42,7 @@ is an ADR.
 | [0028](0028-raise-first-party-warnings-one-flag-at-a-time.md) | First-party warnings are raised one flag at a time, with no source-level suppressions |
 | [0029](0029-lower-nloc-with-sonar-nominated-right-sized-abstractions.md) | SonarCloud duplication nominates, NLOC measures, and each loop step is one right-sized abstraction |
 | [0030](0030-erase-the-family-plan-type.md) | The family plan is type-erased, so each flash family has one header and no variant entry |
+| [0031](0031-use-gradle-for-the-android-app.md) | Gradle builds the Android app around a library that Bazel builds |
 
 ## Retired numbers
 
@@ -58,4 +59,4 @@ and the numbers are not reused. Their rationale is in Git history.
 | 0013 | `bytes::composeBe` for wire frames | Bytes and wire frames |
 | 0014 | `.has_value()` over implicit `operator bool` | Error handling |
 
-The next new ADR is 0031.
+The next new ADR is 0032.

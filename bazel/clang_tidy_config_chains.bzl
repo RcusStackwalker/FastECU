@@ -3,12 +3,14 @@
 # Directory holding a .clang-tidy -> that file plus the parents it inherits from.
 CONFIG_CHAINS = {
     "": [".clang-tidy"],
+    "apps/android/jni": ["apps/android/jni/.clang-tidy", ".clang-tidy"],
     "src/core_api": ["src/core_api/.clang-tidy", ".clang-tidy"],
     "src/ui/desktop": ["src/ui/desktop/.clang-tidy", ".clang-tidy"],
 }
 
 CONFIG_LABELS = [
     "//:.clang-tidy",
+    "//apps/android/jni:.clang-tidy",
     "//src/core_api:.clang-tidy",
     "//src/ui/desktop:.clang-tidy",
 ]

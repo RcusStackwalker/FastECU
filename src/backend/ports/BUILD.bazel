@@ -5,6 +5,7 @@ package(default_visibility = [
     "//bazel/layers:apps_bench",
     # The desktop composition root's startup diagnostics present port errors.
     "//bazel/layers:apps_desktop",
+    "//bazel/layers:apps_wire_server",
     "//bazel/layers:backend_and_above",
 ])
 

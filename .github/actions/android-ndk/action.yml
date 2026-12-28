@@ -1,0 +1,21 @@
+name: Android NDK
+description: Install the NDK version every Android build uses and export ANDROID_NDK_HOME.
+
+inputs:
+  version:
+    description: The NDK version. app/build.gradle.kts names the same one.
+    default: 29.0.14206865
+
+runs:
+  using: composite
+  steps:
+    - name: Install the NDK
+      shell: bash
+      env:
+        VERSION: ${{ inputs.version }}
+      run: |
+        if [ ! -d "$ANDROID_HOME/ndk/$VERSION" ]; then
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "ndk;$VERSION" > /dev/null || true
+        fi
+        test -f "$ANDROID_HOME/ndk/$VERSION/source.properties"
+        echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/$VERSION" >> "$GITHUB_ENV"

@@ -5,6 +5,10 @@ bazel_dep(name = "rules_python", version = "2.4.2")
 bazel_dep(name = "fastecu_qt", version = "0.0.0")
 bazel_dep(name = "platforms", version = "1.1.0")
 bazel_dep(name = "rules_android_ndk", version = "0.1.5")
+
+# jni.h for the host build of the Android app's library. Only a manual target uses
+# it, so desktop builds download no JDK.
+bazel_dep(name = "rules_java", version = "9.1.0")
 bazel_dep(name = "googletest", version = "1.18.0.bcr.1")
 bazel_dep(name = "pugixml", version = "1.15")
 
@@ -113,6 +117,7 @@ register_toolchains("//bazel/toolchains/windows_x86_msvc:windows_x86_msvc_toolch
 # toolchains are selected only by `--config=android` (bazel/android.bazelrc), so
 # desktop builds never need an NDK. The extension reads ANDROID_NDK_HOME lazily.
 android_ndk = use_extension("@rules_android_ndk//:extension.bzl", "android_ndk_repository_extension")
+android_ndk.configure(api_level = 29)
 use_repo(android_ndk, "androidndk")
 
 bazel_dep(name = "hedron_compile_commands", dev_dependency = True)

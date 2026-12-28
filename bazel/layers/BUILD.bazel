@@ -74,6 +74,12 @@ package_group(
     packages = ["//apps/bench"],
 )
 
+# The development server that puts an adapter, or a simulated one, on a local port.
+package_group(
+    name = "apps_wire_server",
+    packages = ["//apps/wire_server"],
+)
+
 # --- Individual UI packages that non-UI layers grant access to -----------
 # Backend and platform packages name these where a dialog or the main window
 # consumes their types directly, without opening the whole UI layer.

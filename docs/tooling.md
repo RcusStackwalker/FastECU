@@ -22,6 +22,48 @@ than validate an unselected MSVC toolchain under `--force_pic`. The
 PIC mode already implemented by the NDK's unconditional `-fPIC`, allowing
 Android cross-compilation from Unix hosts with the same default flag.
 
+## Android app
+
+The app in `apps/android` is built by Gradle around a library that Bazel builds
+([ADR 0031](adr/0031-use-gradle-for-the-android-app.md)). It needs a JDK 17 or
+newer, an Android SDK in `ANDROID_HOME`, and NDK 29.0.14206865:
+
+```bash
+"$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "ndk;29.0.14206865"
+export ANDROID_NDK_HOME="$ANDROID_HOME/ndk/29.0.14206865"
+
+# After every C++ change; name targets to build fewer.
+scripts/android-native-libs.sh
+
+# Lint, JVM tests and all APKs.
+(cd apps/android && ./gradlew lint testDebugUnitTest assembleDebug assembleRelease assembleDebugAndroidTest)
+scripts/android-apk-check.sh apps/android/app/build/outputs/apk/release/app-release-unsigned.apk
+
+# With an emulator running.
+scripts/android-emulator-tests.sh
+```
+
+`apps/wire_server` lets the debug app reach an adapter over TCP. Both programs
+listen on this computer only, and `adb reverse` gives an emulator the same port:
+
+```bash
+"$ANDROID_HOME/platform-tools/adb" reverse tcp:29100 tcp:29100
+
+# A simulated OpenPort and Colt with a made-up ROM.
+bazel run //apps/wire_server:colt_simulator -- --port 29100
+
+# A real OpenPort. The app then talks to a real ECU: see docs/checklists/android-colt-read-checklist.md.
+bazel run //apps/wire_server/bridge:openport_bridge -- --device /dev/cu.usbmodemXXXX --port 29100
+```
+
+After changing a version in `gradle/libs.versions.toml`, update the lock files with
+`./gradlew :app:dependencies --write-locks`.
+
+In CI, `Android app (build and JVM tests)` blocks a merge. `Android app (emulator,
+advisory)` only reports: a failure is a warning on the pull request and in the job
+summary. It may start to block after 20 runs in a row without a retry. Both finish
+early when a pull request touches nothing the app is built from.
+
 ## Static analysis
 
 ### prek

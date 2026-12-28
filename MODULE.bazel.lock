@@ -915,12 +915,15 @@
     "@@rules_android_ndk+//:extension.bzl%android_ndk_repository_extension": {
       "general": {
         "bzlTransitiveDigest": "j+NMXk5/a1vnDypModKL+ToEo/4o7DJeXSFhTfbJ7rI=",
-        "usagesDigest": "GQHelJi+dNuXNGUdShgCYeHQDcfUgF2eKOVueC58+Zk=",
+        "usagesDigest": "Wh8yXs2BfvvvNutSDuTx34Eh7PiNPw+znQmFyzkoX2Q=",
         "recordedInputs": [],
         "generatedRepoSpecs": {
           "androidndk": {
             "repoRuleId": "@@rules_android_ndk+//:rules.bzl%android_ndk_repository",
-            "attributes": {}
+            "attributes": {
+              "api_level": 29,
+              "path": ""
+            }
           }
         }
       }

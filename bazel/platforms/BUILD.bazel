@@ -20,6 +20,15 @@ platform(
     ],
 )
 
+# CI's Android emulator (`--config=android_x86_64`). Release apps do not ship it.
+platform(
+    name = "android_x86_64",
+    constraint_values = [
+        "@platforms//cpu:x86_64",
+        "@platforms//os:android",
+    ],
+)
+
 # Exposes the raw source file to
 # //src/platform/desktop/windows/j2534:pe_bitness_x64_fixture (a separate
 # package), which builds it for the host (x64) platform as a distinct

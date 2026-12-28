@@ -155,8 +155,11 @@ PoC; switching it later removes the duplicate.
 
 - API 29 or newer, `arm64-v8a`, Kotlin and Jetpack Compose.
 - The app requests USB permission, then exposes the adapter as a byte pipe. The
-  first Android task is to confirm the OpenPort's USB identifiers and interface
-  type on a real device.
+  OpenPort is vendor `0403`, product `CC4D`, a CDC-ACM serial device: control
+  interface 0 (class 2) and data interface 1 (class 10), read from macOS on
+  2026-12-28. That a phone can use it is still to be confirmed.
+- Debug builds can also reach an adapter over TCP. Release builds contain neither
+  that code nor the `INTERNET` permission.
 - A foreground service owns the run and holds a wake lock, so rotating the
   screen, locking it or switching apps does not interrupt a write.
 - ROMs are opened and saved through the system file picker.
@@ -185,6 +188,8 @@ write.
 
 - Bazel builds `libfastecu_core.so`, extending the existing Android configuration
   with an explicit API 29 and a pinned NDK.
+- The library holds the core and the JNI shim. It is built for `arm64-v8a`, for
+  `x86_64` (debug builds only, for CI's emulator) and for the host (JVM tests).
 - Gradle builds the app and packages that library. This is an exception to Bazel
   being the only build graph, so it needs its own ADR in the first Gradle PR.
 - Desktop builds must not need the Android SDK, NDK or Gradle.
@@ -197,7 +202,27 @@ write.
   replay adapter traffic. They cover read, write, declined prompts, cancellation,
   wrong image size and a disconnect. Any library implementing the header can be
   linked in their place.
-- **App:** unit tests for the screen state, using a fake core.
+- **App logic:** JVM unit tests of the run state, using a fake core.
+- **App and core:** JVM tests on the CI machine load the real JNI library and run
+  it against the simulated Colt over TCP, with JNI checking on.
+- **Whole app:** a few emulator tests drive the real screens against the same
+  simulator: read and compare the saved file, cancel, lose the connection,
+  recreate the screen and leave the app during a read.
+- **By hand:** USB permission, unplugging and battery limits on a real phone, and
+  every ECU run. A passing simulator qualifies nothing for hardware.
+
+The first two app layers block a merge from the start. The emulator job reports
+without blocking until it has passed 20 runs in a row without a retry.
+
+```text
+CI          app or JVM test -> TCP -> simulated Colt, synthetic ROM
+developer   app in emulator -> TCP -> bridge on the Mac -> OpenPort -> ECU
+phone       app -> USB -> OpenPort -> ECU
+```
+
+The bridge exists because macOS does not release the OpenPort to the emulator. It
+listens on the loopback address only and is a development tool, not a feature.
+
 - **ROM data:** synthetic only. No stock ROM bytes in fixtures.
 
 ## Delivery order and gates
@@ -206,9 +231,14 @@ write.
    current driver's, then one write to the spare ECU.
    **Passed 2026-12-28**; evidence is in the Colt bench checklist.
 2. C header, implementation and boundary tests on desktop.
-   **Implemented 2026-12-28** in `src/core_api`; it has not run on hardware.
+   **Implemented 2026-12-28** in `src/core_api`. Its read ran on hardware through
+   the Android app the same day; its write has not.
 3. Android app with read only. Gate: 512 KiB read of the spare 47110032 ECU
    matches a desktop read.
+   **Implemented 2026-12-28.** That read matched on a phone over USB and in an
+   emulator through the development bridge. The
+   [read checklist](../../checklists/android-colt-read-checklist.md) lists the runs
+   still missing, among them the release build.
 4. Android write. Gate: a write to the spare ECU, confirmed by a separate
    desktop read, plus a recovery write after unplugging the adapter mid-write.
 

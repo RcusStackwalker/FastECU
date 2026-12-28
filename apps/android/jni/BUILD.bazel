@@ -1,0 +1,32 @@
+load("@rules_cc//cc:cc_binary.bzl", "cc_binary")
+
+exports_files(
+    [".clang-tidy"],
+    visibility = ["//visibility:public"],
+)
+
+# The core and the JNI shim as one library. Manual, because the host build needs a
+# JDK's jni.h; scripts/android-native-libs.sh builds it for every target.
+cc_binary(
+    name = "fastecu_jni",
+    srcs = ["fastecu_jni.cpp"],
+    additional_linker_inputs = ["exports.lds"],
+    linkopts = select({
+        "@platforms//os:macos": ["-Wl,-exported_symbol,_Java_*"],
+        "@platforms//os:android": [
+            "-Wl,--version-script=$(location exports.lds)",
+            # Some phones have 16 KiB pages and refuse a library aligned for 4 KiB.
+            "-Wl,-z,max-page-size=16384",
+        ],
+        "//conditions:default": ["-Wl,--version-script=$(location exports.lds)"],
+    }),
+    linkshared = True,
+    tags = ["manual"],
+    deps = [
+        "//src/core_api:entry_points",
+        "//src/core_api:fastecu_core",
+    ] + select({
+        "@platforms//os:android": [],  # the NDK has its own jni.h
+        "//conditions:default": ["@rules_java//toolchains:jni"],
+    }),
+)

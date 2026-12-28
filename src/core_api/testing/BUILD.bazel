@@ -5,5 +5,8 @@ cc_library(
     testonly = True,
     srcs = ["simulated_colt.cpp"],
     hdrs = ["simulated_colt.h"],
-    visibility = ["//src/core_api:__pkg__"],
+    visibility = [
+        "//apps/wire_server:__pkg__",
+        "//src/core_api:__pkg__",
+    ],
 )
