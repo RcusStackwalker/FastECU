@@ -53,7 +53,7 @@ int main(int argc, char **argv)
         }
         else
         {
-            simulation.disconnect_after = *value;
+            simulation.disconnect_after = value;
         }
     }
     auto listener = wire_server::LoopbackListener::Open(port);

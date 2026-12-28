@@ -22,7 +22,7 @@ ParseOptions(std::span<char *const> arguments, std::span<const std::string_view>
     {
         const std::string_view name = arguments[i];
         if (i + 1 == arguments.size() || std::ranges::find(names, name) == names.end() ||
-            !options.emplace(name, arguments[i + 1]).second)
+            !options.try_emplace(std::string(name), arguments[i + 1]).second)
         {
             return std::nullopt;
         }

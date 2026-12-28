@@ -54,6 +54,9 @@ bazel run //apps/wire_server:colt_simulator -- --port 29100
 bazel run //apps/wire_server/bridge:openport_bridge -- --device /dev/cu.usbmodemXXXX --port 29100
 ```
 
+After changing a version in `gradle/libs.versions.toml`, update the lock file with
+`./gradlew :app:dependencies --write-locks`.
+
 In CI, `Android app (build and JVM tests)` blocks a merge. `Android app (emulator,
 advisory)` only reports: a failure is a warning on the pull request and in the job
 summary. It may start to block after 20 runs in a row without a retry. Both finish

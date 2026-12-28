@@ -47,7 +47,7 @@ class LoopbackListener
         return socket_.Fd();
     }
     // Waits for the next client.
-    fastecu::Result<Socket> Accept();
+    fastecu::Result<Socket> Accept() const;
 
   private:
     LoopbackListener(Socket socket, std::uint16_t port) : socket_(std::move(socket)), port_(port)

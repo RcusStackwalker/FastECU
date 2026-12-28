@@ -143,7 +143,6 @@ interface ReadHost {
 sealed interface ReadResult {
     class Success(val rom: ByteArray) : ReadResult
     data object Cancelled : ReadResult
-    data object Declined : ReadResult
     data class Failed(val error: Int, val detail: String) : ReadResult
 }
 interface FlashCore {
@@ -158,7 +157,7 @@ interface CoreRun : Closeable {
 - [ ] **Step 1: Write the failing tests** in `NativeReadTest`, each starting its own simulator on port 0:
   - `ReadsBothSizes`: the ROM equals the synthetic pattern, 512 KiB and 384 KiB.
   - `ReportsProgressAndLog`: progress never falls within a phase; the log names the adapter firmware.
-  - `DecliningTheStartSendsNothing`: result is `Declined`.
+  - `DecliningTheStartSendsNothing`: result is `Cancelled`, as the core reports it.
   - `CancelFromAnotherThreadStopsTheRead`: with `--delay-ms 5`, returns `Cancelled` within 5 s.
   - `CancelBeforeTheReadStopsIt` and `CancelAfterCloseIsHarmless`.
   - `ALostConnectionIsReported`: `--disconnect-after 20` gives `Failed` with `FE_ERROR_DISCONNECTED`.

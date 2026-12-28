@@ -97,10 +97,18 @@ abstract class CollectNativeLibs : DefaultTask() {
     }
 }
 
+// Exact versions of everything resolved, in gradle.lockfile. After changing a
+// version: ./gradlew dependencies --write-locks
+dependencyLocking {
+    lockAllConfigurations()
+}
+
 androidComponents {
     onVariants { variant ->
         val name = variant.name.replaceFirstChar(Char::uppercase)
         val collect = tasks.register<CollectNativeLibs>("collect${name}NativeLibs") {
+            group = "build"
+            description = "Collects the core library for the ${variant.name} APK."
             abis = if (variant.buildType == "debug") listOf(phoneAbi, emulatorAbi) else listOf(phoneAbi)
             source = nativeLibs
         }
@@ -116,6 +124,21 @@ tasks.withType<Test>().configureEach {
         }
     }
     inputs.files(host).withPropertyName("hostLibrary").withPathSensitivity(PathSensitivity.RELATIVE)
-    jvmArgs("-Xcheck:jni", "--enable-native-access=ALL-UNNAMED")
+    // The JVM reports misuse of JNI to its own log; any report fails the build.
+    val jniLog = temporaryDir.resolve("jni.log")
+    jvmArgs(
+        "-Xcheck:jni",
+        "--enable-native-access=ALL-UNNAMED",
+        "-XX:+UnlockDiagnosticVMOptions",
+        "-XX:+LogVMOutput",
+        "-XX:LogFile=$jniLog",
+    )
+    doLast {
+        val reports = jniLog.readLines().filter { "WARNING" in it || "FATAL ERROR" in it }
+        if (reports.isNotEmpty()) {
+            throw GradleException("JNI misuse, see $jniLog:\n" + reports.distinct().take(10).joinToString("\n"))
+        }
+    }
     systemProperty("java.library.path", host.get().asFile.path)
+    systemProperty("simulator", host.get().file("colt_simulator").asFile.path)
 }

@@ -88,21 +88,20 @@ Result<LoopbackListener> LoopbackListener::Open(std::uint16_t port)
     address.sin_port = htons(port);
     address.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
     socklen_t size = sizeof(address);
-    auto *const generic = reinterpret_cast<sockaddr *>(&address);
-    if (bind(listener.Fd(), generic, size) != 0 || listen(listener.Fd(), 1) != 0 ||
-        getsockname(listener.Fd(), generic, &size) != 0)
+    if (auto *const generic = reinterpret_cast<sockaddr *>(&address); bind(listener.Fd(), generic, size) != 0 ||
+                                                                      listen(listener.Fd(), 1) != 0 ||
+                                                                      getsockname(listener.Fd(), generic, &size) != 0)
     {
         return SocketFailure(ErrorKind::kInvalidConfig, std::format("listen on port {}", port));
     }
     return LoopbackListener(std::move(listener), ntohs(address.sin_port));
 }
 
-Result<Socket> LoopbackListener::Accept()
+Result<Socket> LoopbackListener::Accept() const
 {
     while (true)
     {
-        Socket client(accept(socket_.Fd(), nullptr, nullptr));
-        if (client.Fd() >= 0)
+        if (Socket client(accept(socket_.Fd(), nullptr, nullptr)); client.Fd() >= 0)
         {
 #ifdef SO_NOSIGPIPE
             const int on = 1;
