@@ -6,7 +6,7 @@
  *
  * Threads: the core creates none. fe_run blocks its caller and makes every
  * callback on that thread. Only fe_cancel may be called from another thread.
- * Text is UTF-8 and NUL-terminated. A callback must not throw or unwind into
+ * Text from the core is NUL-terminated printable ASCII. A callback must not throw or unwind into
  * the core.
  */
 
@@ -133,7 +133,10 @@ extern "C"
     typedef struct fe_host
     {
         void *ctx;
-        /* Bytes read, 0 on timeout, negative when disconnected. */
+        /*
+         * Bytes read, 0 on timeout, negative when disconnected. timeout_ms is
+         * at least 1; neither pipe callback may block much longer than it.
+         */
         int32_t (*pipe_read)(void *ctx, uint8_t *buf, uint32_t cap, uint32_t timeout_ms);
         /* 0 once every byte is accepted, negative on failure. */
         int32_t (*pipe_write)(void *ctx, const uint8_t *buf, uint32_t len, uint32_t timeout_ms);
@@ -169,7 +172,10 @@ extern "C"
      */
     void fe_cancel(fe_session *session);
 
-    /* Must not be called during a run. */
+    /*
+     * No other call on the session, fe_cancel included, may overlap this or come
+     * after it.
+     */
     void fe_session_destroy(fe_session *session);
 
 #ifdef __cplusplus

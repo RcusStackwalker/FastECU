@@ -28,7 +28,7 @@
 2. A host callback misbehaves, for example `pipe_read` returns more than `cap`: the run fails without reading out of bounds. (Task 3)
 3. The adapter is unplugged after the erase: the run fails as disconnected, and a new session can write again. (Task 4)
 4. The ROM has no recognised checksum area: `ChecksumResult::Ok()` is true for `kDisabled`, but the write must be refused. (Task 4)
-5. An error detail longer than its buffer: it is cut at a UTF-8 character boundary and always terminated. (Task 2)
+5. An error detail longer than its buffer: it is cut to fit, always terminated and plain ASCII. (Task 2)
 
 ## File Structure
 
@@ -64,7 +64,7 @@ enum {
 
 typedef struct { const char *key; const char *value; } fe_argument;
 typedef struct { int32_t kind; const fe_argument *arguments; uint32_t argument_count; } fe_prompt;
-typedef struct { int32_t kind; char detail[512]; } fe_error;       /* detail: UTF-8, NUL-terminated */
+typedef struct { int32_t kind; char detail[512]; } fe_error;       /* detail: ASCII, NUL-terminated */
 typedef struct {
     int32_t operation;
     const char *protocol_id;
@@ -145,7 +145,7 @@ RunResult RunFlash(const fe_host& host, const fe_request& request, RunCancellati
 | `RejectsAMalformedRequest` | NULL request, NULL protocol id, operation 0 and 3, a read with a ROM, a write without one: `FAILED` / `INVALID_CONFIG`, no prompts, no pipe calls |
 | `RejectsOtherProtocols` | both `_vendor_ext` ids, `sub_ecu_hitachi_m32r_can` and `nonsense`: `FAILED` / `UNSUPPORTED`, no prompts, no pipe calls |
 | `AnErrorMayBeIgnored` | the malformed cases with `out == NULL` do not crash |
-| `LongDetailIsCutAtACharacter` | protocol id of 600 × `é`: detail is terminated, shorter than 512 and valid UTF-8 |
+| `LongDetailIsCutToFit` | protocol id of 600 × `x`: detail is 511 characters and terminated |
 | `ACancelBeforeTheRunStopsIt` | cancel, then run a read: `CANCELLED`, no pipe calls |
 
 - [ ] **Step 2: Run** `bazel test //src/core_api/...`. Expected: build failure, header missing.

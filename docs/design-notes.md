@@ -28,7 +28,9 @@ backend's rules: no Qt, no threads, no files. The app supplies an open byte pipe
 and answers prompts by code, so wording and platform code stay outside the core.
 
 `fastecu_core_test` sees only the header and a simulated adapter and ECU. A
-replacement core, such as one in Rust, must pass it unchanged. Raise
+replacement core, such as one in Rust, must pass it unchanged, but passing is not
+enough: the simulator does not yet check the adapter's setup, the CAN id, the
+uploaded routines or that the top region is written first. Raise
 `FE_API_VERSION` with every incompatible change to the header.
 
 ## Backend ports and errors

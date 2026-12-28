@@ -50,6 +50,7 @@ cc_library(
     implementation_deps = [
         ":fastecu_core",
         ":flash_run",
+        ":plain_text",
         "//src/backend/ports",
     ],
     visibility = ["//bazel/layers:apps"],
@@ -70,10 +71,18 @@ cc_library(
     name = "host_adapters",
     srcs = ["host_adapters.cpp"],
     hdrs = ["host_adapters.h"],
-    implementation_deps = ["//src/backend/adapters/openport:openport_can_flash_transport"],
+    implementation_deps = [
+        ":plain_text",
+        "//src/backend/adapters/openport:openport_can_flash_transport",
+    ],
     deps = [
         ":fastecu_core",
         "//src/backend/flash:flash_transport_source",
         "//src/backend/ports",
     ],
+)
+
+cc_library(
+    name = "plain_text",
+    hdrs = ["plain_text.h"],
 )

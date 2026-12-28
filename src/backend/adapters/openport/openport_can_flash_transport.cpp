@@ -214,14 +214,15 @@ Result<AdapterLine> OpenPortCanFlashTransport::WaitForLine(std::string_view comm
             }
             continue;
         }
-        const Result<bool> received = Receive(deadline, cancellation);
-        if (!received.has_value())
-        {
-            return std::unexpected(received.error());
-        }
-        if (!*received && clock_.Now() >= deadline)
+        // Checked even while frames arrive, or a steady stream would postpone
+        // the timeout for ever.
+        if (clock_.Now() >= deadline)
         {
             return Fail(ErrorKind::kTimeout, std::format("OpenPort did not answer {}", CommandName(command)));
+        }
+        if (const Result<bool> received = Receive(deadline, cancellation); !received.has_value())
+        {
+            return std::unexpected(received.error());
         }
     }
 }

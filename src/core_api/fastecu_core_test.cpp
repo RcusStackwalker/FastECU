@@ -24,8 +24,10 @@ namespace
 {
 
 using core_api_testing::SimulatedColt;
+using ::testing::Contains;
 using ::testing::ElementsAre;
 using ::testing::Field;
+using ::testing::HasSubstr;
 using ::testing::IsEmpty;
 
 constexpr const char *kProtocol384 = "mitsu_ecu_m32r_can";
@@ -243,29 +245,28 @@ TEST(FastEcuCore, RejectsOtherProtocols)
     EXPECT_EQ(host.pipe_calls, 0);
 }
 
-TEST(FastEcuCore, LongDetailIsCutAtACharacter)
+TEST(FastEcuCore, LongDetailIsCutToFit)
 {
-    const std::string e_acute = "\xc3\xa9";
-    std::string protocol;
-    for (int i = 0; i < 600; ++i)
-    {
-        protocol += e_acute;
-    }
+    const std::string protocol(600, 'x');
     RecordingHost host;
     const Session session = OpenSession(host);
     ASSERT_NE(session, nullptr);
+    const fe_request request = ReadRequest(protocol.c_str());
 
-    // One more leading byte moves the cut to the other half of a character.
-    for (const std::string& id : {protocol, "x" + protocol})
-    {
-        SCOPED_TRACE(id.substr(0, 1));
-        const fe_request request = ReadRequest(id.c_str());
-        const std::string detail = RunToEnd(session.get(), &request).detail;
+    const std::string detail = RunToEnd(session.get(), &request).detail;
 
-        ASSERT_GE(detail.size(), 510U);
-        ASSERT_LT(detail.size(), 512U);
-        EXPECT_EQ(detail.substr(detail.size() - 2), e_acute);
-    }
+    EXPECT_EQ(detail.size(), sizeof(fe_error::detail) - 1);
+    EXPECT_TRUE(detail.ends_with("xxx"));
+}
+
+TEST(FastEcuCore, DetailIsPlainAscii)
+{
+    RecordingHost host;
+    const Session session = OpenSession(host);
+    ASSERT_NE(session, nullptr);
+    const fe_request request = ReadRequest("a\xff\xc3\xa9\x01z");
+
+    EXPECT_TRUE(RunToEnd(session.get(), &request).detail.ends_with("a????z"));
 }
 
 TEST(FastEcuCore, ACancelBeforeTheRunStopsIt)
@@ -280,6 +281,7 @@ TEST(FastEcuCore, ACancelBeforeTheRunStopsIt)
 
     EXPECT_EQ(report.outcome, FE_OUTCOME_CANCELLED);
     EXPECT_EQ(report.error, FE_ERROR_NONE);
+    EXPECT_THAT(host.prompts, IsEmpty());
     EXPECT_EQ(host.pipe_calls, 0);
 }
 
@@ -430,6 +432,61 @@ void ExpectCompleteProgress(const std::vector<Progress>& progress, const std::ve
     }
     EXPECT_EQ(last.done, last.total);
     EXPECT_EQ(entered, phases);
+}
+
+TEST_F(FastEcuCoreSession, ACancelEndsTheRunWhileFramesKeepArriving)
+{
+    using Clock = std::chrono::steady_clock;
+    std::uint32_t shortest_timeout = 1000;
+    Clock::time_point cancelled_at;
+    host_.read = [&](std::uint8_t *buf, std::uint32_t cap, std::uint32_t timeout_ms)
+    {
+        shortest_timeout = std::min(shortest_timeout, timeout_ms);
+        if (cancelled_at == Clock::time_point{} || Clock::now() - cancelled_at > std::chrono::seconds(10))
+        {
+            return colt_.Read(buf, cap, timeout_ms);
+        }
+        // Another piece of a reply that never ends.
+        std::this_thread::sleep_for(std::chrono::milliseconds(2));
+        const std::string frame("ar6\x05\x00\x01\x02\x03\x04", 9);
+        std::ranges::copy(frame, buf);
+        return static_cast<std::int32_t>(frame.size());
+    };
+    colt_.OnRequest(
+        [&](std::uint8_t)
+        {
+            if (colt_.Requests() == 10)
+            {
+                cancelled_at = Clock::now();
+                fe_cancel(session_.get());
+            }
+        });
+
+    EXPECT_EQ(Execute(ReadRequest()).outcome, FE_OUTCOME_CANCELLED);
+
+    EXPECT_LT(Clock::now() - cancelled_at, std::chrono::seconds(5));
+    EXPECT_GE(shortest_timeout, 1U);
+}
+
+TEST_F(FastEcuCoreSession, LogsGarbledAdapterTextAsPlainAscii)
+{
+    bool garbled = false;
+    host_.read = [&](std::uint8_t *buf, std::uint32_t cap, std::uint32_t timeout_ms)
+    {
+        const std::int32_t count = colt_.Read(buf, cap, timeout_ms);
+        const std::string text(buf, buf + std::max(count, 0));
+        if (const std::size_t at = text.find("simulated"); at != std::string::npos)
+        {
+            buf[at] = 0xff;
+            garbled = true;
+        }
+        return count;
+    };
+
+    EXPECT_EQ(Execute(ReadRequest()).outcome, FE_OUTCOME_SUCCESS);
+
+    EXPECT_TRUE(garbled);
+    EXPECT_THAT(host_.logs, Contains(HasSubstr("?imulated 1.0")));
 }
 
 TEST_F(FastEcuCoreSession, ReportsProgressByPhase)

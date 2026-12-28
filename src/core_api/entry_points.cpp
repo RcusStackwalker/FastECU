@@ -2,13 +2,13 @@
 
 #include <algorithm>
 #include <atomic>
-#include <cstddef>
 #include <iterator>
 #include <new>
 #include <string_view>
 
 #include "src/backend/ports/error.h"
 #include "src/core_api/flash_run.h"
+#include "src/core_api/plain_text.h"
 
 struct fe_session
 {
@@ -45,21 +45,6 @@ std::int32_t ErrorCode(ErrorKind kind)
     return FE_ERROR_INTERNAL;
 }
 
-// The longest prefix of `text` that fits, ending between UTF-8 characters.
-std::string_view Fitting(std::string_view text, std::size_t limit)
-{
-    if (text.size() <= limit)
-    {
-        return text;
-    }
-    std::size_t end = limit;
-    while (end > 0 && (static_cast<unsigned char>(text[end]) & 0xC0U) == 0x80U)
-    {
-        --end;
-    }
-    return text.substr(0, end);
-}
-
 void Report(fe_error *out, std::int32_t kind, std::string_view detail)
 {
     if (out == nullptr)
@@ -67,7 +52,7 @@ void Report(fe_error *out, std::int32_t kind, std::string_view detail)
         return;
     }
     out->kind = kind;
-    const std::string_view fitting = Fitting(detail, std::size(out->detail) - 1);
+    const std::string_view fitting = detail.substr(0, std::size(out->detail) - 1);
     *std::ranges::copy(fitting, std::begin(out->detail)).out = '\0';
 }
 
@@ -135,7 +120,7 @@ int32_t fe_run(fe_session *session, const fe_request *request, fe_error *out)
             fastecu::core_api::RunFlash(session->host, *request, session->cancellation);
         if (result.error.has_value())
         {
-            Report(out, ErrorCode(result.error->kind), result.error->detail);
+            Report(out, ErrorCode(result.error->kind), fastecu::core_api::PlainText(result.error->detail));
         }
         else
         {

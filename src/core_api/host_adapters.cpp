@@ -8,6 +8,7 @@
 #include "src/backend/adapters/openport/openport_can_flash_transport.h"
 #include "src/backend/ports/duration_cast.h"
 #include "src/backend/ports/result.h"
+#include "src/core_api/plain_text.h"
 
 namespace fastecu::core_api
 {
@@ -16,6 +17,12 @@ namespace
 
 // The C interface counts bytes read in an int32_t.
 constexpr std::size_t kMaxTransfer = std::numeric_limits<std::int32_t>::max();
+
+// Many USB libraries take a zero timeout as "wait for ever".
+std::uint32_t HostTimeout(std::chrono::milliseconds timeout)
+{
+    return std::max(SaturatingMs<std::uint32_t>(timeout), std::uint32_t{1});
+}
 
 std::int32_t LogCode(LogLevel level)
 {
@@ -42,8 +49,7 @@ HostBytePipe::HostBytePipe(const fe_host& host) : host_(host)
 Result<std::size_t> HostBytePipe::Read(std::span<std::uint8_t> buffer, std::chrono::milliseconds timeout)
 {
     const auto capacity = static_cast<std::uint32_t>(std::min(buffer.size(), kMaxTransfer));
-    const std::int32_t count =
-        host_.pipe_read(host_.ctx, buffer.data(), capacity, SaturatingMs<std::uint32_t>(timeout));
+    const std::int32_t count = host_.pipe_read(host_.ctx, buffer.data(), capacity, HostTimeout(timeout));
     if (count < 0)
     {
         return Fail(ErrorKind::kDisconnected, "the adapter was disconnected during a read");
@@ -61,8 +67,7 @@ Status HostBytePipe::Write(std::span<const std::uint8_t> data, std::chrono::mill
     {
         return Fail(ErrorKind::kInternal, "adapter write is too large");
     }
-    if (host_.pipe_write(host_.ctx, data.data(), static_cast<std::uint32_t>(data.size()),
-                         SaturatingMs<std::uint32_t>(timeout)) != 0)
+    if (host_.pipe_write(host_.ctx, data.data(), static_cast<std::uint32_t>(data.size()), HostTimeout(timeout)) != 0)
     {
         return Fail(ErrorKind::kDisconnected, "the adapter was disconnected during a write");
     }
@@ -75,7 +80,7 @@ HostEventSink::HostEventSink(const fe_host& host) : host_(host)
 
 void HostEventSink::Log(LogLevel level, std::string_view message)
 {
-    host_.on_log(host_.ctx, LogCode(level), std::string(message).c_str());
+    host_.on_log(host_.ctx, LogCode(level), PlainText(message).c_str());
 }
 
 void HostEventSink::Progress(int done, int total)
@@ -85,7 +90,7 @@ void HostEventSink::Progress(int done, int total)
 
 void HostEventSink::PhaseProgress(const PhaseProgressEvent& event)
 {
-    const std::string phase(event.phase_name);
+    const std::string phase = PlainText(event.phase_name);
     const fe_progress progress{.phase = phase.c_str(),
                                .phase_index = event.phase_index,
                                .phase_count = event.phase_count,

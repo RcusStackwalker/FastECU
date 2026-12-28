@@ -194,6 +194,10 @@ class WorkflowRunner
   private:
     flash::FlashPromptResponse Ask(const flash::FlashPromptStep& prompt)
     {
+        if (cancellation_.Cancelled())
+        {
+            return flash::FlashPromptResponse::kDecline; // no question after a cancel
+        }
         const std::optional<std::int32_t> kind = PromptCode(prompt.kind);
         if (!kind.has_value())
         {
@@ -293,10 +297,6 @@ RunResult RunFlash(const fe_host& host, const fe_request& request, RunCancellati
     if (protocol == nullptr)
     {
         return Failed({.kind = ErrorKind::kInternal, .detail = "the protocol is missing from the catalog"});
-    }
-    if (cancellation.Cancelled())
-    {
-        return {.outcome = FE_OUTCOME_CANCELLED, .error = std::nullopt};
     }
     flash::FlashWorkflowRequest workflow{.operation = flash::FlashOperation::kRead,
                                          .protocol = *protocol,
