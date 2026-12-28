@@ -57,7 +57,7 @@ bazel run //apps/wire_server/bridge:openport_bridge -- --device /dev/cu.usbmodem
 ```
 
 After changing a version in `gradle/libs.versions.toml`, update the lock files with
-`./gradlew dependencies :app:dependencies --write-locks`.
+`./gradlew :app:dependencies --write-locks`.
 
 In CI, `Android app (build and JVM tests)` blocks a merge. `Android app (emulator,
 advisory)` only reports: a failure is a warning on the pull request and in the job

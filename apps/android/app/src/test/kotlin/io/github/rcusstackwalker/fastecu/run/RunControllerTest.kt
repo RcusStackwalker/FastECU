@@ -126,7 +126,7 @@ class RunControllerTest {
         resume.countDown()
 
         val sha = "c403526fc3d40eeedcad1239be986bf6be65fb10413f08898bbebe5f1a45c8b3"
-        assertEquals(RunState.ReadDone(384, sha, false), await<RunState.ReadDone>())
+        assertEquals(RunState.ReadDone(384, sha, SaveState.NOT_SAVED), await<RunState.ReadDone>())
         assertArrayEquals(FakeCore.ROM, controller.rom())
     }
 
@@ -300,8 +300,8 @@ class RunControllerTest {
     fun aSavedReadIsNotRestored() {
         startAndAccept()
         await<RunState.ReadDone>()
-        controller.markSaved()
-        assertTrue((controller.state.value as RunState.ReadDone).saved)
+        controller.setSaveState(controller.rom()!!, SaveState.SAVED)
+        assertEquals(SaveState.SAVED, (controller.state.value as RunState.ReadDone).save)
         assertEquals(RunState.Idle, RunController(core, lastRead, worker).state.value)
     }
 

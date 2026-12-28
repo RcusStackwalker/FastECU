@@ -3,6 +3,15 @@ package io.github.rcusstackwalker.fastecu.run
 import io.github.rcusstackwalker.fastecu.core.ColtRom
 import io.github.rcusstackwalker.fastecu.core.Progress
 
+enum class SaveState {
+    NOT_SAVED,
+    SAVING,
+
+    /** The last attempt failed. The ROM is still in the app. */
+    FAILED,
+    SAVED,
+}
+
 /** What the screen shows. */
 sealed interface RunState {
     data object Idle : RunState
@@ -14,7 +23,7 @@ sealed interface RunState {
     data class Running(val progress: Progress?, val cancelling: Boolean) : RunState
 
     /** The ROM itself is in [RunController.rom]. */
-    data class ReadDone(val sizeKib: Int, val sha256: String, val saved: Boolean) : RunState
+    data class ReadDone(val sizeKib: Int, val sha256: String, val save: SaveState) : RunState
 
     data object Cancelled : RunState
 

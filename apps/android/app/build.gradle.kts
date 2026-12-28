@@ -1,3 +1,8 @@
+buildscript {
+    // The plugins' own dependencies, in buildscript-gradle.lockfile.
+    configurations.classpath { resolutionStrategy.activateDependencyLocking() }
+}
+
 plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.kotlin.compose)
@@ -98,6 +103,9 @@ abstract class CollectNativeLibs : DefaultTask() {
         }
     }
 }
+
+// Exact versions of everything resolved, in gradle.lockfile.
+dependencyLocking { lockAllConfigurations() }
 
 androidComponents {
     onVariants { variant ->

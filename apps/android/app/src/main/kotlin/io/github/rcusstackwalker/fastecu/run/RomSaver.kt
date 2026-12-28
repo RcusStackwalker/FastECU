@@ -2,48 +2,41 @@ package io.github.rcusstackwalker.fastecu.run
 
 import android.content.ContentResolver
 import android.net.Uri
-import java.io.IOException
+import java.io.InputStream
+import java.io.OutputStream
 import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 
+/** A file that the operator chose. Both functions may throw anything. */
+interface SavePlace {
+    fun output(): OutputStream?
+
+    fun input(): InputStream?
+}
+
+class DocumentPlace(private val resolver: ContentResolver, private val uri: Uri) : SavePlace {
+    // "wt" also shortens a longer file that is being replaced.
+    override fun output(): OutputStream? = resolver.openOutputStream(uri, "wt")
+
+    override fun input(): InputStream? = resolver.openInputStream(uri)
+}
+
 /** Writes the ROM to where the operator chose, and reads it back before calling it saved. */
-class RomSaver(
-    private val controller: RunController,
-    private val resolver: ContentResolver,
-    private val scope: CoroutineScope,
-) {
-    private val mutableFailed = MutableStateFlow(false)
-
-    /** The last attempt failed; the ROM is still in [controller]. */
-    val failed: StateFlow<Boolean> = mutableFailed.asStateFlow()
-
-    fun save(uri: Uri) {
+class RomSaver(private val controller: RunController, private val scope: CoroutineScope) {
+    fun save(place: SavePlace) {
         val rom = controller.rom() ?: return
-        mutableFailed.value = false
+        controller.setSaveState(rom, SaveState.SAVING)
         scope.launch {
-            if (writeAndCompare(uri, rom)) {
-                controller.markSaved()
-            } else {
-                mutableFailed.value = true
-            }
+            controller.setSaveState(rom, if (writeAndCompare(place, rom)) SaveState.SAVED else SaveState.FAILED)
         }
     }
 
-    fun forgetFailure() {
-        mutableFailed.value = false
-    }
-
-    private fun writeAndCompare(uri: Uri, rom: ByteArray): Boolean =
+    private fun writeAndCompare(place: SavePlace, rom: ByteArray): Boolean =
         try {
-            // "wt" also shortens a longer file that is being replaced.
-            resolver.openOutputStream(uri, "wt")?.use { it.write(rom) }
-            resolver.openInputStream(uri)?.use { it.readBytes().contentEquals(rom) } == true
-        } catch (_: IOException) {
+            place.output()?.use { it.write(rom) }
+            place.input()?.use { it.readBytes().contentEquals(rom) } == true
+        } catch (_: Exception) {
+            // Another app provides the file, and Android rethrows its exceptions here.
             false
-        } catch (_: SecurityException) {
-            false // a document provider withdrew its permission
         }
 }

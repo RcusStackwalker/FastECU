@@ -24,8 +24,9 @@
     <string name="read_done">Read %1$d KiB</string>
     <string name="sha256">SHA-256: %1$s</string>
     <string name="save_rom">Save ROM</string>
+    <string name="saving">Saving…</string>
     <string name="saved">Saved</string>
-    <string name="save_failed">The ROM could not be saved there. It is still in the app: try again or choose another place.</string>
+    <string name="save_failed">The ROM could not be saved there. A file left there may be incomplete: delete it. The ROM is still in the app: try again or choose another place.</string>
     <string name="share_log">Share log</string>
     <string name="close">Close</string>
     <string name="discard_question">This ROM has not been saved. Discard it?</string>

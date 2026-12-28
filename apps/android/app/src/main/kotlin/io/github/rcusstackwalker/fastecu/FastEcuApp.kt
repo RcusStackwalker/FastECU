@@ -18,6 +18,6 @@ class FastEcuApp : Application() {
     val controller by lazy {
         RunController(NativeFlashCore(), LastRead(noBackupFilesDir), Executors.newSingleThreadExecutor())
     }
-    val saver by lazy { RomSaver(controller, contentResolver, CoroutineScope(SupervisorJob() + Dispatchers.IO)) }
+    val saver by lazy { RomSaver(controller, CoroutineScope(SupervisorJob() + Dispatchers.IO)) }
     val adapters: List<AdapterSource> by lazy { listOf(UsbAdapterSource(this)) + debugAdapters() }
 }

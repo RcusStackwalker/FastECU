@@ -37,6 +37,7 @@ import io.github.rcusstackwalker.fastecu.adapter.AdapterSource
 import io.github.rcusstackwalker.fastecu.adapter.AdapterState
 import io.github.rcusstackwalker.fastecu.core.ColtRom
 import io.github.rcusstackwalker.fastecu.run.RunState
+import io.github.rcusstackwalker.fastecu.run.SaveState
 
 /** What the screen can ask for. */
 class ReadActions(
@@ -49,7 +50,7 @@ class ReadActions(
 )
 
 @Composable
-fun ReadScreen(state: RunState, saveFailed: Boolean, adapters: List<AdapterSource>, actions: ReadActions) {
+fun ReadScreen(state: RunState, adapters: List<AdapterSource>, actions: ReadActions) {
     Scaffold { insets ->
         Column(
             Modifier.padding(insets).padding(16.dp).fillMaxWidth().verticalScroll(rememberScrollState()),
@@ -60,7 +61,7 @@ fun ReadScreen(state: RunState, saveFailed: Boolean, adapters: List<AdapterSourc
                 RunState.Idle -> Setup(adapters, actions.read)
                 is RunState.ConfirmStart -> ConfirmStart(actions.answerStart)
                 is RunState.Running -> Running(state, actions.cancel)
-                is RunState.ReadDone -> ReadDone(state, saveFailed, actions)
+                is RunState.ReadDone -> ReadDone(state, actions)
                 RunState.Cancelled -> Ended(stringResource(R.string.read_cancelled), null, actions)
                 is RunState.Failed -> Ended(stringResource(failureText(state.error)), state.detail, actions)
             }
@@ -148,21 +149,23 @@ private fun Running(state: RunState.Running, cancel: () -> Unit) {
 }
 
 @Composable
-private fun ReadDone(state: RunState.ReadDone, saveFailed: Boolean, actions: ReadActions) {
+private fun ReadDone(state: RunState.ReadDone, actions: ReadActions) {
     var askDiscard by rememberSaveable { mutableStateOf(false) }
 
     Text(stringResource(R.string.read_done, state.sizeKib), style = MaterialTheme.typography.titleMedium)
     SelectionContainer { Text(stringResource(R.string.sha256, state.sha256)) }
-    if (state.saved) {
-        Text(stringResource(R.string.saved))
-    } else {
-        if (saveFailed) {
-            Text(stringResource(R.string.save_failed), color = MaterialTheme.colorScheme.error)
-        }
+    when (state.save) {
+        SaveState.NOT_SAVED -> Unit
+        SaveState.SAVING -> Text(stringResource(R.string.saving))
+        SaveState.FAILED -> Text(stringResource(R.string.save_failed), color = MaterialTheme.colorScheme.error)
+        SaveState.SAVED -> Text(stringResource(R.string.saved))
+    }
+    // Also offered while saving, because a slow place may never finish.
+    if (state.save != SaveState.SAVED) {
         Button(actions.save) { Text(stringResource(R.string.save_rom)) }
     }
     OutlinedButton(actions.shareLog) { Text(stringResource(R.string.share_log)) }
-    OutlinedButton({ if (state.saved) actions.close() else askDiscard = true }) { Text(stringResource(R.string.close)) }
+    OutlinedButton({ if (state.save == SaveState.SAVED) actions.close() else askDiscard = true }) { Text(stringResource(R.string.close)) }
 
     if (askDiscard) {
         AlertDialog(

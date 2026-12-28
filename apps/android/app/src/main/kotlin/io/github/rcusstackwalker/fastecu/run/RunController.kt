@@ -43,7 +43,7 @@ class RunController(private val core: FlashCore, private val lastRead: LastRead,
     /** False during a read, and while a ROM waits to be saved or dismissed. */
     fun start(rom: ColtRom, openPipe: () -> BytePipe): Boolean =
         synchronized(lock) {
-            if (active || (state.value as? RunState.ReadDone)?.saved == false) {
+            if (active || (state.value as? RunState.ReadDone)?.let { it.save != SaveState.SAVED } == true) {
                 return false
             }
             active = true
@@ -73,11 +73,18 @@ class RunController(private val core: FlashCore, private val lastRead: LastRead,
     /** The ROM behind [RunState.ReadDone]. */
     fun rom(): ByteArray? = synchronized(lock) { rom }
 
-    fun markSaved() =
+    /**
+     * How saving [rom] goes. Ignored when that ROM is no longer shown, or is saved
+     * already: a slow save may end long after the operator moved on.
+     */
+    fun setSaveState(rom: ByteArray, save: SaveState) =
         synchronized(lock) {
-            (state.value as? RunState.ReadDone)?.let {
-                mutableState.value = it.copy(saved = true)
-                lastRead.clear()
+            val shown = state.value as? RunState.ReadDone
+            if (shown != null && this.rom === rom && shown.save != SaveState.SAVED) {
+                mutableState.value = shown.copy(save = save)
+                if (save == SaveState.SAVED) {
+                    lastRead.clear()
+                }
             }
         }
 
@@ -140,7 +147,7 @@ class RunController(private val core: FlashCore, private val lastRead: LastRead,
 
     private fun showRom(rom: ByteArray) {
         this.rom = rom
-        mutableState.value = RunState.ReadDone(rom.size / 1024, sha256(rom), saved = false)
+        mutableState.value = RunState.ReadDone(rom.size / 1024, sha256(rom), SaveState.NOT_SAVED)
     }
 
     private fun addLog(text: String) = synchronized(lock) { mutableLog.value = (mutableLog.value + text).takeLast(LOG_LINES) }

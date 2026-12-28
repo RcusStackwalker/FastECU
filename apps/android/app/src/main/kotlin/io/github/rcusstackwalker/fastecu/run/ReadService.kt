@@ -15,6 +15,7 @@ import io.github.rcusstackwalker.fastecu.FastEcuApp
 import io.github.rcusstackwalker.fastecu.MainActivity
 import io.github.rcusstackwalker.fastecu.R
 import io.github.rcusstackwalker.fastecu.core.ColtRom
+import java.io.IOException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -40,9 +41,16 @@ class ReadService : Service() {
         notifications.createNotificationChannel(
             NotificationChannel(CHANNEL, getString(R.string.channel_reading), NotificationManager.IMPORTANCE_LOW),
         )
-        startForeground(NOTIFICATION_ID, notification(null), ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE)
-
         val rom = intent?.getStringExtra(EXTRA_ROM)?.let(ColtRom::valueOf)
+        try {
+            startForeground(NOTIFICATION_ID, notification(null), ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE)
+        } catch (e: SecurityException) {
+            // Android allows this service only while the app may use an adapter, so
+            // the adapter was unplugged as the operator pressed the button.
+            rom?.let { controller.start(it) { throw IOException("the adapter is gone", e) } }
+            stopSelf()
+            return START_NOT_STICKY
+        }
         val adapter = (application as FastEcuApp).adapters.getOrNull(intent?.getIntExtra(EXTRA_ADAPTER, -1) ?: -1)
         if (rom != null && adapter != null && controller.start(rom, adapter::open)) {
             wakeLock.acquire(LONGEST_READ_MS)

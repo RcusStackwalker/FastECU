@@ -30,6 +30,7 @@ Install the debug APK: `adb install app-debug.apk`.
 | 384 KiB read | Equals the first 384 KiB of the 512 KiB file | Not run |
 | Unplug the adapter during a read | "The adapter was disconnected" within 2 seconds | Not run |
 | Reconnect, allow access, read 512 KiB | Completes; same SHA-256, without power-cycling the ECU | Not run |
+| 512 KiB read with the release APK, signed locally, on Android 14 or newer | Completes; same SHA-256. Only a release build proves that the USB permission alone lets the service start | Not run |
 | Cancel during a read, then read 512 KiB | "The read was cancelled", then completes with the same SHA-256 | Not run |
 
 Until every row of this table has passed, the app is tested in an emulator only.

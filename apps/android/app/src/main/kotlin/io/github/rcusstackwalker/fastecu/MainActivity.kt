@@ -17,6 +17,7 @@ import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import io.github.rcusstackwalker.fastecu.core.ColtRom
+import io.github.rcusstackwalker.fastecu.run.DocumentPlace
 import io.github.rcusstackwalker.fastecu.run.ReadService
 import io.github.rcusstackwalker.fastecu.ui.ReadActions
 import io.github.rcusstackwalker.fastecu.ui.ReadScreen
@@ -27,7 +28,9 @@ class MainActivity : ComponentActivity() {
     private val app get() = application as FastEcuApp
 
     private val chooseFile =
-        registerForActivityResult(CreateDocument("application/octet-stream")) { uri -> uri?.let(app.saver::save) }
+        registerForActivityResult(CreateDocument("application/octet-stream")) { uri ->
+            uri?.let { app.saver.save(DocumentPlace(contentResolver, it)) }
+        }
 
     // Without this permission the read still runs; only its notification is hidden.
     private val allowNotifications = registerForActivityResult(RequestPermission()) {}
@@ -42,16 +45,12 @@ class MainActivity : ComponentActivity() {
                 cancel = app.controller::cancel,
                 save = ::save,
                 shareLog = ::shareLog,
-                close = {
-                    app.saver.forgetFailure()
-                    app.controller.dismiss()
-                },
+                close = app.controller::dismiss,
             )
         setContent {
             val state by app.controller.state.collectAsState()
-            val saveFailed by app.saver.failed.collectAsState()
             MaterialTheme(if (isSystemInDarkTheme()) darkColorScheme() else lightColorScheme()) {
-                ReadScreen(state, saveFailed, app.adapters, actions)
+                ReadScreen(state, app.adapters, actions)
             }
         }
     }
