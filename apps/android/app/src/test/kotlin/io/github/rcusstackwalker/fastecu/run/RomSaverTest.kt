@@ -4,7 +4,7 @@ import io.github.rcusstackwalker.fastecu.adapter.BytePipe
 import io.github.rcusstackwalker.fastecu.core.ColtRom
 import io.github.rcusstackwalker.fastecu.core.CoreRun
 import io.github.rcusstackwalker.fastecu.core.FlashCore
-import io.github.rcusstackwalker.fastecu.core.ReadResult
+import io.github.rcusstackwalker.fastecu.core.RunResult
 import java.io.ByteArrayOutputStream
 import java.io.IOException
 import java.io.InputStream
@@ -48,10 +48,12 @@ class RomSaverTest {
     private var seed = 0
     private val core = FlashCore { _, _ ->
         object : CoreRun {
-            override fun read(rom: ColtRom): ReadResult {
+            override fun read(rom: ColtRom): RunResult {
                 seed++
-                return ReadResult.Success(ByteArray(rom.sizeKib * 1024) { (it + seed).toByte() })
+                return RunResult.Read(ByteArray(rom.sizeKib * 1024) { (it + seed).toByte() })
             }
+
+            override fun write(rom: ColtRom, file: ByteArray) = RunResult.Written
 
             override fun cancel() = Unit
 

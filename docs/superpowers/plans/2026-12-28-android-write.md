@@ -40,6 +40,7 @@
 | `…/run/PendingWrite.kt` | new: the ROM of an unfinished write |
 | `…/run/{RunController,RunState}.kt` | jobs, the erase question, unfinished writes |
 | `…/run/ReadService.kt` | becomes `RunService.kt` |
+| `apps/android/app/src/sharedTest/` | new: made-up ROMs for the JVM and emulator tests |
 | `…/ui/` | write flow and wording; `ReadScreen.kt` becomes `RunScreen.kt` |
 
 ---

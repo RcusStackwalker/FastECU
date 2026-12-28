@@ -7,8 +7,8 @@ import io.github.rcusstackwalker.fastecu.core.CorePrompt
 import io.github.rcusstackwalker.fastecu.core.CoreRun
 import io.github.rcusstackwalker.fastecu.core.FlashCore
 import io.github.rcusstackwalker.fastecu.core.Progress
-import io.github.rcusstackwalker.fastecu.core.ReadHost
-import io.github.rcusstackwalker.fastecu.core.ReadResult
+import io.github.rcusstackwalker.fastecu.core.RunHost
+import io.github.rcusstackwalker.fastecu.core.RunResult
 import java.io.IOException
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.Executors
@@ -32,18 +32,20 @@ import org.junit.rules.Timeout
 private class FakeCore : FlashCore {
     @Volatile var cancelled = CountDownLatch(1)
     var openFailure: RuntimeException? = null
-    var body: (ReadHost) -> ReadResult = { ReadResult.Success(ROM) }
+    var body: (RunHost) -> RunResult = { RunResult.Read(ROM) }
 
-    override fun openRun(pipe: BytePipe, host: ReadHost): CoreRun {
+    override fun openRun(pipe: BytePipe, host: RunHost): CoreRun {
         openFailure?.let { throw it }
         cancelled = CountDownLatch(1)
         return object : CoreRun {
-            override fun read(rom: ColtRom): ReadResult =
+            override fun read(rom: ColtRom): RunResult =
                 if (isCancelled() || !host.onPrompt(CorePrompt.BEGIN, emptyMap())) {
-                    ReadResult.Cancelled
+                    RunResult.Cancelled
                 } else {
                     body(host)
                 }
+
+            override fun write(rom: ColtRom, file: ByteArray) = RunResult.Written
 
             override fun cancel() = cancelled.countDown()
 
@@ -53,9 +55,9 @@ private class FakeCore : FlashCore {
 
     fun isCancelled() = cancelled.count == 0L
 
-    fun waitForCancel(): ReadResult {
+    fun waitForCancel(): RunResult {
         assertTrue(cancelled.await(5, TimeUnit.SECONDS))
-        return ReadResult.Cancelled
+        return RunResult.Cancelled
     }
 
     companion object {
@@ -115,7 +117,7 @@ class RunControllerTest {
         core.body = {
             it.onProgress(progress)
             resume.await()
-            ReadResult.Success(FakeCore.ROM)
+            RunResult.Read(FakeCore.ROM)
         }
         assertEquals(RunState.Idle, controller.state.value)
 
@@ -141,7 +143,7 @@ class RunControllerTest {
                     if (published.lastOrNull() != shown) published += shown
                 }
             }
-            ReadResult.Cancelled
+            RunResult.Cancelled
         }
         startAndAccept()
         await<RunState.Cancelled>()
@@ -176,7 +178,7 @@ class RunControllerTest {
             core.waitForCancel()
             it.onProgress(Progress("Read ROM", 1, 1, 1, 2))
             finish.await()
-            ReadResult.Cancelled
+            RunResult.Cancelled
         }
         startAndAccept()
         await<RunState.Running>()
@@ -220,7 +222,7 @@ class RunControllerTest {
         core.body = {
             answers += it.onPrompt(CorePrompt.COLT_ERASE, mapOf("capacity_kib" to "384"))
             answers += it.onPrompt(99, emptyMap())
-            ReadResult.Cancelled
+            RunResult.Cancelled
         }
         startAndAccept()
         await<RunState.Cancelled>()
@@ -241,7 +243,7 @@ class RunControllerTest {
 
     @Test
     fun aFailureIsShownAndLogged() {
-        core.body = { ReadResult.Failed(CoreError.DISCONNECTED, "unplugged") }
+        core.body = { RunResult.Failed(CoreError.DISCONNECTED, "unplugged") }
         startAndAccept()
         assertEquals(RunState.Failed(CoreError.DISCONNECTED, "unplugged"), await<RunState.Failed>())
         assertTrue(controller.log.value.last().contains("unplugged"))
@@ -263,11 +265,11 @@ class RunControllerTest {
     @Test
     fun thePipeIsClosedAfterEveryOutcome() {
         val outcomes =
-            listOf<(ReadHost) -> ReadResult>(
-                { ReadResult.Failed(CoreError.TIMEOUT, "") },
+            listOf<(RunHost) -> RunResult>(
+                { RunResult.Failed(CoreError.TIMEOUT, "") },
                 { throw IllegalStateException() },
-                { ReadResult.Cancelled },
-                { ReadResult.Success(FakeCore.ROM) },
+                { RunResult.Cancelled },
+                { RunResult.Read(FakeCore.ROM) },
             )
         for ((index, outcome) in outcomes.withIndex()) {
             core.body = outcome
@@ -335,7 +337,7 @@ class RunControllerTest {
     fun theLogKeepsTheLastThousandLines() {
         core.body = { host ->
             repeat(1500) { host.onLog(3, "line $it") }
-            ReadResult.Success(FakeCore.ROM)
+            RunResult.Read(FakeCore.ROM)
         }
         startAndAccept()
         await<RunState.ReadDone>()

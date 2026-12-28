@@ -20,6 +20,10 @@ internal object NativeCore {
     @JvmStatic
     external fun read(session: Long, protocolId: String): Int
 
+    /** Like [read], but writes [rom], a whole file. */
+    @JvmStatic
+    external fun write(session: Long, protocolId: String, rom: ByteArray): Int
+
     @JvmStatic
     external fun cancel(session: Long)
 
@@ -27,7 +31,7 @@ internal object NativeCore {
     external fun destroy(session: Long)
 }
 
-/** What the core calls, on the thread inside [NativeCore.read]. The shim finds these by name. */
+/** What the core calls, on the thread inside [NativeCore.read] or [NativeCore.write]. The shim finds these by name. */
 internal interface NativeCallbacks {
     fun pipeRead(buffer: ByteArray, timeoutMs: Int): Int
 
@@ -42,6 +46,6 @@ internal interface NativeCallbacks {
 
     fun onRom(rom: ByteArray)
 
-    /** The error of a failed run, before [NativeCore.read] returns. */
+    /** The error of a failed run, before that function returns. */
     fun onError(kind: Int, detail: String)
 }

@@ -1,6 +1,7 @@
 package io.github.rcusstackwalker.fastecu.core
 
 import io.github.rcusstackwalker.fastecu.Simulator
+import io.github.rcusstackwalker.fastecu.TestRom
 import io.github.rcusstackwalker.fastecu.adapter.BytePipe
 import io.github.rcusstackwalker.fastecu.adapter.TcpPipe
 import java.lang.ref.WeakReference
@@ -14,51 +15,6 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.Timeout
 
-private class RecordingHost(
-    val progressed: (Progress) -> Unit = {},
-    val logged: (String) -> Unit = {},
-    val answer: (Int) -> Boolean = { it == CorePrompt.BEGIN },
-) : ReadHost {
-    val log = mutableListOf<String>()
-    val progress = mutableListOf<Progress>()
-    val prompts = mutableListOf<Int>()
-
-    override fun onLog(level: Int, text: String) {
-        log += text
-        logged(text)
-    }
-
-    override fun onProgress(progress: Progress) {
-        this.progress += progress
-        progressed(progress)
-    }
-
-    override fun onPrompt(kind: Int, arguments: Map<String, String>): Boolean {
-        prompts += kind
-        return answer(kind)
-    }
-}
-
-/** Counts what reaches the adapter, and can fail on demand. */
-private class WatchedPipe(
-    val pipe: BytePipe,
-    val onRead: (Int) -> Unit = {},
-    val onWrite: (Int) -> Unit = {},
-) : BytePipe by pipe {
-    var reads = 0
-    var writes = 0
-
-    override fun read(buffer: ByteArray, timeoutMs: Int): Int {
-        onRead(++reads)
-        return pipe.read(buffer, timeoutMs)
-    }
-
-    override fun write(data: ByteArray, timeoutMs: Int): Boolean {
-        onWrite(++writes)
-        return pipe.write(data, timeoutMs)
-    }
-}
-
 class NativeReadTest {
     @get:Rule
     val limit: Timeout = Timeout.seconds(60)
@@ -68,12 +24,12 @@ class NativeReadTest {
     private val host = RecordingHost()
 
     private fun read(
-        host: ReadHost,
+        host: RunHost,
         rom: ColtRom = ColtRom.KIB_384,
         options: List<String> = emptyList(),
         watch: (BytePipe) -> BytePipe = { it },
         before: (CoreRun) -> Unit = {},
-    ): ReadResult =
+    ): RunResult =
         Simulator(*options.toTypedArray()).use { simulator ->
             watch(TcpPipe("127.0.0.1", simulator.port)).use { pipe ->
                 NativeFlashCore().openRun(pipe, host).use { run ->
@@ -86,15 +42,15 @@ class NativeReadTest {
     @Test
     fun readsTheLargerSize() {
         val result = read(host, ColtRom.KIB_512)
-        assertTrue("$result", result is ReadResult.Success)
-        assertArrayEquals(Simulator.rom(512), (result as ReadResult.Success).rom)
+        assertTrue("$result", result is RunResult.Read)
+        assertArrayEquals(TestRom.simulated(512), (result as RunResult.Read).rom)
     }
 
     @Test
     fun readsTheSmallerSizeAndReportsItsProgress() {
         val result = read(host, ColtRom.KIB_384)
-        assertTrue("$result", result is ReadResult.Success)
-        assertArrayEquals(Simulator.rom(384), (result as ReadResult.Success).rom)
+        assertTrue("$result", result is RunResult.Read)
+        assertArrayEquals(TestRom.simulated(384), (result as RunResult.Read).rom)
 
         assertEquals(listOf(CorePrompt.BEGIN), host.prompts)
 
@@ -112,7 +68,7 @@ class NativeReadTest {
         lateinit var pipe: WatchedPipe
         val result = read(RecordingHost(answer = { false }), watch = { WatchedPipe(it).also { w -> pipe = w } })
 
-        assertEquals(ReadResult.Cancelled, result)
+        assertEquals(RunResult.Cancelled, result)
         assertEquals(0, pipe.reads + pipe.writes)
     }
 
@@ -130,14 +86,14 @@ class NativeReadTest {
                 },
             )
 
-        assertEquals(ReadResult.Cancelled, read(host, options = listOf("--delay-ms", "5"), before = { run = it }))
+        assertEquals(RunResult.Cancelled, read(host, options = listOf("--delay-ms", "5"), before = { run = it }))
         assertTrue(cancelledAt != 0L)
         assertTrue(System.nanoTime() - cancelledAt < 5_000_000_000)
     }
 
     @Test
     fun cancelBeforeTheReadStopsIt() {
-        assertEquals(ReadResult.Cancelled, read(host, before = { it.cancel() }))
+        assertEquals(RunResult.Cancelled, read(host, before = { it.cancel() }))
         assertEquals(emptyList<Int>(), host.prompts)
     }
 
@@ -158,11 +114,11 @@ class NativeReadTest {
     @Test
     fun aLostConnectionIsReported() {
         val result = read(host, options = listOf("--disconnect-after", "20"))
-        assertTrue("$result", result is ReadResult.Failed && result.error == CoreError.DISCONNECTED)
-        assertTrue((result as ReadResult.Failed).detail.isNotEmpty())
+        assertTrue("$result", result is RunResult.Failed && result.error == CoreError.DISCONNECTED)
+        assertTrue((result as RunResult.Failed).detail.isNotEmpty())
     }
 
-    private fun assertSurfaces(host: (() -> Nothing) -> ReadHost, watch: (BytePipe, () -> Nothing) -> BytePipe) {
+    private fun assertSurfaces(host: (() -> Nothing) -> RunHost, watch: (BytePipe, () -> Nothing) -> BytePipe) {
         val broken = Broken()
         val fail = { throw broken }
         val thrown = assertThrows(Broken::class.java) { read(host(fail), watch = { watch(it, fail) }) }
@@ -210,7 +166,7 @@ class NativeReadTest {
                     }
                 },
             )
-        assertTrue("$result", result is ReadResult.Failed)
+        assertTrue("$result", result is RunResult.Failed)
     }
 
     @Test
@@ -219,7 +175,7 @@ class NativeReadTest {
         var alive: Set<String>? = null
         lateinit var run: CoreRun
         val host =
-            object : ReadHost {
+            object : RunHost {
                 override fun onLog(level: Int, text: String) {
                     seen.putIfAbsent("log text", WeakReference(text))
                 }
@@ -251,7 +207,7 @@ class NativeReadTest {
             }
         }
 
-        assertEquals(ReadResult.Cancelled, read(host, watch = watch, before = { run = it }))
+        assertEquals(RunResult.Cancelled, read(host, watch = watch, before = { run = it }))
         assertEquals(setOf("log text", "phase", "read buffer", "written data"), seen.keys)
         assertEquals(emptySet<String>(), alive)
     }

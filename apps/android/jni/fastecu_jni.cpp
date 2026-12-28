@@ -1,23 +1,24 @@
 #include <jni.h>
 
 #include <algorithm>
+#include <cstddef>
 #include <cstdint>
+#include <memory>
 #include <new>
 
 #include "src/core_api/fastecu_core.h"
 
-// Converts types between Kotlin and fastecu_core.h, and nothing else. The app
-// only reads, so no function here can start a write.
+// Converts types between Kotlin and fastecu_core.h, and nothing else.
 //
 // Nothing here throws C++ exceptions: they must not reach the JVM. A Java
 // exception stays pending while C++ code runs on, and most JNI calls are then
 // forbidden. Each callback therefore takes the exception away at once and stops
-// the run; read() throws it again when the core has returned.
+// the run; Run() throws it again when the core has returned.
 
 namespace
 {
 
-// Every callback runs on the thread inside read(), so its JNIEnv is valid.
+// Every callback runs on the thread inside Run(), so its JNIEnv is valid.
 struct Session
 {
     JNIEnv *env = nullptr;
@@ -30,10 +31,10 @@ struct Session
     jmethodID on_rom = nullptr;
     jmethodID on_error = nullptr;
     fe_session *core = nullptr;
-    jthrowable thrown = nullptr; // the first exception; local to read()
+    jthrowable thrown = nullptr; // the first exception; local to Run()
 };
 
-// A read makes thousands of callbacks inside one native call, and the JVM frees
+// A run makes thousands of callbacks inside one native call, and the JVM frees
 // local references only when that call returns.
 template <typename T> class LocalRef
 {
@@ -212,6 +213,39 @@ bool FindMethods(JNIEnv *env, Session& session)
            find(session.on_error, "onError", "(ILjava/lang/String;)V");
 }
 
+// Returns an FE_OUTCOME_ value, unless a Java exception is pending afterwards.
+// A NULL `rom` reads.
+jint Run(JNIEnv *env, Session& session, jstring protocol_id, const std::uint8_t *rom, jsize rom_size)
+{
+    const char *protocol = env->GetStringUTFChars(protocol_id, nullptr);
+    if (protocol == nullptr)
+    {
+        return FE_OUTCOME_FAILED; // with an exception pending
+    }
+    session.env = env;
+    session.thrown = nullptr;
+    const fe_request request{.operation = rom == nullptr ? FE_OPERATION_READ : FE_OPERATION_WRITE,
+                             .protocol_id = protocol,
+                             .rom = rom,
+                             .rom_len = static_cast<std::uint32_t>(rom_size)};
+    fe_error error{};
+    const std::int32_t outcome = fe_run(session.core, &request, &error);
+    env->ReleaseStringUTFChars(protocol_id, protocol);
+    if (session.thrown == nullptr && outcome == FE_OUTCOME_FAILED)
+    {
+        const LocalRef detail(env, env->NewStringUTF(error.detail));
+        if (detail.Get() != nullptr)
+        {
+            env->CallVoidMethod(session.callbacks, session.on_error, error.kind, detail.Get());
+        }
+    }
+    if (session.thrown != nullptr)
+    {
+        env->Throw(session.thrown);
+    }
+    return outcome;
+}
+
 void Destroy(JNIEnv *env, Session *session)
 {
     fe_session_destroy(session->core);
@@ -258,31 +292,29 @@ extern "C" JNIEXPORT jint JNICALL Java_io_github_rcusstackwalker_fastecu_core_Na
                                                                                               jlong handle,
                                                                                               jstring protocol_id)
 {
-    Session& session = *FromHandle(handle);
-    const char *protocol = env->GetStringUTFChars(protocol_id, nullptr);
-    if (protocol == nullptr)
+    return Run(env, *FromHandle(handle), protocol_id, nullptr, 0);
+}
+
+extern "C" JNIEXPORT jint JNICALL Java_io_github_rcusstackwalker_fastecu_core_NativeCore_write(JNIEnv *env, jclass,
+                                                                                               jlong handle,
+                                                                                               jstring protocol_id,
+                                                                                               jbyteArray rom)
+{
+    // A copy, so that the JVM can move the array during the run. One byte more,
+    // because an empty ROM must not look like a read.
+    const jsize size = env->GetArrayLength(rom);
+    const std::unique_ptr<std::uint8_t[]> copy(new (std::nothrow) std::uint8_t[static_cast<std::size_t>(size) + 1]);
+    if (copy == nullptr)
     {
-        return FE_OUTCOME_FAILED; // with an exception pending
-    }
-    session.env = env;
-    session.thrown = nullptr;
-    const fe_request request{.operation = FE_OPERATION_READ, .protocol_id = protocol, .rom = nullptr, .rom_len = 0};
-    fe_error error{};
-    const std::int32_t outcome = fe_run(session.core, &request, &error);
-    env->ReleaseStringUTFChars(protocol_id, protocol);
-    if (session.thrown == nullptr && outcome == FE_OUTCOME_FAILED)
-    {
-        const LocalRef detail(env, env->NewStringUTF(error.detail));
-        if (detail.Get() != nullptr)
+        const LocalRef type(env, env->FindClass("java/lang/OutOfMemoryError"));
+        if (type.Get() != nullptr)
         {
-            env->CallVoidMethod(session.callbacks, session.on_error, error.kind, detail.Get());
+            env->ThrowNew(type.Get(), "no memory for the ROM");
         }
+        return FE_OUTCOME_FAILED;
     }
-    if (session.thrown != nullptr)
-    {
-        env->Throw(session.thrown);
-    }
-    return outcome;
+    env->GetByteArrayRegion(rom, 0, size, reinterpret_cast<jbyte *>(copy.get()));
+    return Run(env, *FromHandle(handle), protocol_id, copy.get(), size);
 }
 
 extern "C" JNIEXPORT void JNICALL Java_io_github_rcusstackwalker_fastecu_core_NativeCore_cancel(JNIEnv *, jclass,

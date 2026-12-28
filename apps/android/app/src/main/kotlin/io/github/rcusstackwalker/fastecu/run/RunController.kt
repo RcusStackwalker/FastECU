@@ -7,8 +7,8 @@ import io.github.rcusstackwalker.fastecu.core.CorePrompt
 import io.github.rcusstackwalker.fastecu.core.CoreRun
 import io.github.rcusstackwalker.fastecu.core.FlashCore
 import io.github.rcusstackwalker.fastecu.core.Progress
-import io.github.rcusstackwalker.fastecu.core.ReadHost
-import io.github.rcusstackwalker.fastecu.core.ReadResult
+import io.github.rcusstackwalker.fastecu.core.RunHost
+import io.github.rcusstackwalker.fastecu.core.RunResult
 import java.io.IOException
 import java.security.MessageDigest
 import java.util.concurrent.CompletableFuture
@@ -98,12 +98,12 @@ class RunController(private val core: FlashCore, private val lastRead: LastRead,
             }
         }
 
-    private fun read(rom: ColtRom, openPipe: () -> BytePipe): ReadResult {
+    private fun read(rom: ColtRom, openPipe: () -> BytePipe): RunResult {
         val pipe =
             try {
                 openPipe()
             } catch (e: Exception) {
-                return ReadResult.Failed(CoreError.DISCONNECTED, e.message ?: e.toString())
+                return RunResult.Failed(CoreError.DISCONNECTED, e.message ?: e.toString())
             }
         return try {
             pipe.use {
@@ -120,27 +120,28 @@ class RunController(private val core: FlashCore, private val lastRead: LastRead,
                 }
             }
         } catch (e: Exception) {
-            ReadResult.Failed(CoreError.INTERNAL, e.toString())
+            RunResult.Failed(CoreError.INTERNAL, e.toString())
         }
     }
 
-    private fun finish(result: ReadResult) {
-        if (result is ReadResult.Success) {
+    private fun finish(result: RunResult) {
+        if (result is RunResult.Read) {
             try {
                 lastRead.store(result.rom)
             } catch (e: IOException) {
                 addLog("The ROM is only in memory until it is saved: ${e.message}")
             }
         }
-        if (result is ReadResult.Failed) {
+        if (result is RunResult.Failed) {
             addLog("Failed (${result.error}): ${result.detail}")
         }
         synchronized(lock) {
             active = false
             when (result) {
-                is ReadResult.Success -> showRom(result.rom)
-                is ReadResult.Failed -> mutableState.value = RunState.Failed(result.error, result.detail)
-                ReadResult.Cancelled -> mutableState.value = RunState.Cancelled
+                is RunResult.Read -> showRom(result.rom)
+                is RunResult.Failed -> mutableState.value = RunState.Failed(result.error, result.detail)
+                RunResult.Written -> error("a read cannot write")
+                RunResult.Cancelled -> mutableState.value = RunState.Cancelled
             }
         }
     }
@@ -152,7 +153,7 @@ class RunController(private val core: FlashCore, private val lastRead: LastRead,
 
     private fun addLog(text: String) = synchronized(lock) { mutableLog.value = (mutableLog.value + text).takeLast(LOG_LINES) }
 
-    private inner class Host(private val rom: ColtRom) : ReadHost {
+    private inner class Host(private val rom: ColtRom) : RunHost {
         override fun onLog(level: Int, text: String) = addLog(text)
 
         // The core reports every ECU reply, over a hundred a second. Whole percents

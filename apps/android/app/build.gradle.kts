@@ -45,6 +45,12 @@ android {
         targetCompatibility = JavaVersion.VERSION_17
     }
 
+    // Made-up ROMs for the JVM and emulator tests.
+    sourceSets {
+        named("testDebug") { kotlin.directories += "src/sharedTest/kotlin" }
+        named("androidTest") { kotlin.directories += "src/sharedTest/kotlin" }
+    }
+
     lint {
         warningsAsErrors = true
         // These fail when someone else publishes a release, not when this code changes.
