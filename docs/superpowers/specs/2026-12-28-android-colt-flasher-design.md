@@ -206,6 +206,7 @@ write.
    current driver's, then one write to the spare ECU.
    **Passed 2026-12-28**; evidence is in the Colt bench checklist.
 2. C header, implementation and boundary tests on desktop.
+   **Implemented 2026-12-28** in `src/core_api`; it has not run on hardware.
 3. Android app with read only. Gate: 512 KiB read of the spare 47110032 ECU
    matches a desktop read.
 4. Android write. Gate: a write to the spare ECU, confirmed by a separate

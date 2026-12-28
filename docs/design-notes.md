@@ -19,6 +19,18 @@ when the core needs the capability, not merely because a desktop class exists.
 Concrete desktop adapters and UI-owned channels are intentional boundaries.
 Build visibility enforces these rules; see [ADR 0016](adr/0016-enforce-qt-reachability-by-visibility.md).
 
+### The C interface for native apps
+
+[fastecu_core.h](../src/core_api/fastecu_core.h) is all a native app may use.
+`src/core_api` implements it over backend and algorithms, and is the composition
+root for those apps, as `apps/desktop` is for the desktop. It follows the
+backend's rules: no Qt, no threads, no files. The app supplies an open byte pipe,
+and answers prompts by code, so wording and platform code stay outside the core.
+
+`fastecu_core_test` sees only the header and a simulated adapter and ECU. A
+replacement core, such as one in Rust, must pass it unchanged. Raise
+`FE_API_VERSION` with every incompatible change to the header.
+
 ## Backend ports and errors
 
 ### Silence is a value, not an error

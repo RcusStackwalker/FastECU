@@ -9,9 +9,9 @@ through [Git history](README.md#recover-completed-work-and-deleted-source-citati
 
 ### 7 — Android seam
 
-The portable-core cross-compilation spike is implemented: backend and algorithms,
-including portable GoogleTest binaries for compile/link only, build for Android
-arm64 with C++23. The
+The portable-core cross-compilation spike is implemented: backend, algorithms
+and the C interface, including portable GoogleTest binaries for compile/link only,
+build for Android arm64 with C++23. The
 [Android Colt flasher design](superpowers/specs/2026-12-28-android-colt-flasher-design.md)
 proposes the application: a native Kotlin UI over a C interface to the portable
 core, API 29, `arm64-v8a`. It owns scope, sequencing and exit gates.
@@ -20,7 +20,7 @@ The spike uses `rules_android_ndk` 0.1.5 and was verified against NDK r30
 (30.0.16248370). [Android configuration](../bazel/android.bazelrc) is opt-in through
 `--config=android`; desktop builds need no NDK. The
 [portable-core gate](../scripts/android-cross-compile.sh) requires `ANDROID_NDK_HOME`,
-builds everything under backend/algorithms, and rejects reachable platform
+builds everything under backend, algorithms and `src/core_api`, and rejects reachable platform
 labels. CI runs it separately from desktop `bazel build //...`.
 
 The [NDK rules patch](../bazel/patches/rules_android_ndk_pic.patch), applied by

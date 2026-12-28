@@ -13,7 +13,7 @@ links as needed; the index is navigation, not a required reading list.
 | Connection, diagnostics, serial lifecycle, restart | [Desktop decisions](design-notes.md#desktop-composition), relevant [desktop contract section](reference/desktop-contracts.md) | [Connection](checklists/connection-bench-checklist.md) and [diagnostic](checklists/diagnostics-bench-checklist.md) checklists |
 | Flash family or wire behavior | [Flash decisions](design-notes.md#flash-architecture), [sharing contracts](reference/flash-contracts.md), [family matrix](flash-qualification-matrix.md) | Follow the matrix's family checklist links; [bench CLI](checklists/bench-cli-checklist.md) has its own gate |
 | Build graph, visibility, dependencies, tests | Relevant [ADR](adr/README.md), [coding conventions](coding-style.md) | [Google Mock reference](gmock-reference.md), [tooling](tooling.md) |
-| Android native seam | [Remaining roadmap](modularization-plan.md) | [Portable boundary](design-notes.md#layering) |
+| Android native seam | [Remaining roadmap](modularization-plan.md) | [Portable boundary](design-notes.md#layering), [C interface](design-notes.md#the-c-interface-for-native-apps) |
 | Choose cleanup or investigate a known defect | Relevant [technical debt](tech-debt.md) item | Verify its applicability against current source before scheduling |
 
 ## Document ownership
