@@ -36,7 +36,7 @@
 | --- | --- |
 | `src/backend/adapters/steady_clock/steady_clock.{h,cpp}` | `IClock` without Qt |
 | `src/core_api/fastecu_core.h` | The whole public contract |
-| `src/core_api/fastecu_core.cpp` | C entry points, exception barrier, enum mapping |
+| `src/core_api/entry_points.cpp` | C entry points, exception barrier, enum mapping |
 | `src/core_api/flash_run.{h,cpp}` | Request validation, checksum correction, stepping the workflow |
 | `src/core_api/host_adapters.{h,cpp}` | `IBytePipe`, `IEventSink` and `IFlashTransportSource` over `fe_host` |
 | `src/core_api/header_is_c.c` | Compiles the header as C |
@@ -121,11 +121,11 @@ Enum values are written out by explicit `switch`, never cast from C++ enums.
 ### Task 2: Header, session and request validation
 
 **Files:**
-- Create: `fastecu_core.h`, `fastecu_core.cpp`, `flash_run.{h,cpp}`, `header_is_c.c`, `fastecu_core_test.cpp`, `BUILD.bazel` in `src/core_api`
+- Create: `fastecu_core.h`, `entry_points.cpp`, `flash_run.{h,cpp}`, `header_is_c.c`, `fastecu_core_test.cpp`, `BUILD.bazel` in `src/core_api`
 - Modify: `bazel/layers/BUILD.bazel`, `scripts/android-cross-compile.sh`, `.github/workflows/pr.yml` (comment only)
 
 **Interfaces:**
-- Produces: the header above; Bazel target `//src/core_api:fastecu_core`; and in `flash_run.h`, namespace `fastecu::core_api`:
+- Produces: the header above; Bazel targets `//src/core_api:fastecu_core` (the header) and `:entry_points` (what an app links); and in `flash_run.h`, namespace `fastecu::core_api`:
 
 ```cpp
 struct RunResult { std::int32_t outcome; std::optional<Error> error; };
@@ -134,7 +134,7 @@ RunResult RunFlash(const fe_host& host, const fe_request& request, RunCancellati
 
 `RunCancellation` is an `ICancellationToken` whose `Cancel()` sets the flag and unblocks the bound attempt, if one is registered. A mutex guards that pointer and is never held during a host callback. The attempt is unregistered before it is destroyed.
 
-- [ ] **Step 1: Write the failing tests.** The test target depends only on `:fastecu_core` and GoogleTest, and includes only `fastecu_core.h`. `RecordingHost` supplies the callbacks and counts pipe calls.
+- [ ] **Step 1: Write the failing tests.** The test target depends only on `:fastecu_core`, `:entry_points` and GoogleTest, and includes only `fastecu_core.h`. `RecordingHost` supplies the callbacks and counts pipe calls.
 
 | Test | Assertion |
 | --- | --- |
@@ -149,7 +149,7 @@ RunResult RunFlash(const fe_host& host, const fe_request& request, RunCancellati
 | `ACancelBeforeTheRunStopsIt` | cancel, then run a read: `CANCELLED`, no pipe calls |
 
 - [ ] **Step 2: Run** `bazel test //src/core_api/...`. Expected: build failure, header missing.
-- [ ] **Step 3: Add the layer.** Package group `core_api` covers `//src/core_api/...`; include it in `backend_and_above`. `:fastecu_core` is visible to `//src/core_api/...` and `//apps/...`.
+- [ ] **Step 3: Add the layer.** Package group `core_api` covers `//src/core_api/...`; include it in `backend_and_above`. Both targets are visible to `//apps/...`.
 - [ ] **Step 4: Implement** the header, session, validation and exception barrier. `fe_run` turns any escaped exception into `FE_ERROR_INTERNAL`. `header_is_c.c` includes the header and is part of the library, so the C compile is checked in every build.
 - [ ] **Step 5: Extend the Android gate** by adding `//src/core_api/...` to `portable` and to the build line in `scripts/android-cross-compile.sh`.
 - [ ] **Step 6: Run** the tests, then `bazel query 'filter("^//(src/platform|bazel/qt)", deps(//src/core_api/...))'`. Expected: PASS; the query prints nothing.

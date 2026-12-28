@@ -70,13 +70,13 @@ class RecordingHost
                 .on_log = [](void *ctx, std::int32_t /*level*/, const char *text)
                 { Self(ctx).logs.emplace_back(text); },
                 .on_progress =
-                    [](void *ctx, const fe_progress *progress)
+                    [](void *ctx, const fe_progress *event)
                 {
-                    Self(ctx).progress.push_back({.phase = progress->phase,
-                                                  .index = progress->phase_index,
-                                                  .count = progress->phase_count,
-                                                  .done = progress->done,
-                                                  .total = progress->total});
+                    Self(ctx).progress.push_back({.phase = event->phase,
+                                                  .index = event->phase_index,
+                                                  .count = event->phase_count,
+                                                  .done = event->done,
+                                                  .total = event->total});
                 },
                 .on_prompt = [](void *ctx, const fe_prompt *prompt) { return Self(ctx).Ask(*prompt); },
                 .on_rom = [](void *ctx, const std::uint8_t *rom, std::uint32_t len)
@@ -529,6 +529,232 @@ TEST_F(FastEcuCoreSession, ASecondRunIsRefused)
 
     EXPECT_EQ(inner.outcome, FE_OUTCOME_FAILED);
     EXPECT_EQ(inner.error, FE_ERROR_INVALID_CONFIG);
+}
+
+constexpr std::size_t kBalanceWord = 0x3FFC0;
+constexpr std::size_t kAreaCode = 0x3FFCB;
+
+std::uint32_t WordAt(const std::vector<std::uint8_t>& rom, std::size_t offset)
+{
+    return (std::uint32_t{rom[offset]} << 24U) | (std::uint32_t{rom[offset + 1]} << 16U) |
+           (std::uint32_t{rom[offset + 2]} << 8U) | std::uint32_t{rom[offset + 3]};
+}
+
+// What the ECU compares with 0x5AA55AA5: every word below 0x60000, without the
+// 22 correction bytes at 0x3FFCE.
+std::uint32_t RomChecksum(std::vector<std::uint8_t> rom)
+{
+    std::fill_n(rom.begin() + 0x3FFCE, 22, std::uint8_t{0});
+    std::uint32_t sum = 0xFFFFU - 5U;
+    for (std::size_t offset = 0; offset < 0x60000; offset += 4)
+    {
+        sum += WordAt(rom, offset);
+    }
+    return sum;
+}
+
+// `rom` with the word that the correction may change set as the ECU needs it.
+std::vector<std::uint8_t> Balanced(std::vector<std::uint8_t> rom)
+{
+    const std::uint32_t word = WordAt(rom, kBalanceWord) + 0x5AA55AA5U - RomChecksum(rom);
+    rom[kBalanceWord] = static_cast<std::uint8_t>(word >> 24U);
+    rom[kBalanceWord + 1] = static_cast<std::uint8_t>(word >> 16U);
+    rom[kBalanceWord + 2] = static_cast<std::uint8_t>(word >> 8U);
+    rom[kBalanceWord + 3] = static_cast<std::uint8_t>(word);
+    return rom;
+}
+
+// A synthetic ROM that differs from the simulated ECU's flash in every byte
+// but the one that says how much the checksum covers.
+std::vector<std::uint8_t> NewRom(std::uint32_t size)
+{
+    std::vector<std::uint8_t> rom = CounterPattern(size);
+    std::ranges::for_each(rom, [](std::uint8_t& byte) { byte ^= 0x55U; });
+    rom[kAreaCode] = 0xC2;
+    return rom;
+}
+
+// The flash after writing `rom`: the bootloader below 0x8000 and everything
+// past the ROM's end stay as they were.
+std::vector<std::uint8_t> FlashAfterWriting(const std::vector<std::uint8_t>& rom)
+{
+    std::vector<std::uint8_t> flash = CounterPattern(kCapacity512);
+    std::copy(rom.begin() + 0x8000, rom.end(), flash.begin() + 0x8000);
+    return flash;
+}
+
+fe_request WriteRequest(const std::vector<std::uint8_t>& rom, const char *protocol = kProtocol384)
+{
+    return {.operation = FE_OPERATION_WRITE,
+            .protocol_id = protocol,
+            .rom = rom.data(),
+            .rom_len = static_cast<std::uint32_t>(rom.size())};
+}
+
+struct WriteCase
+{
+    const char *protocol;
+    std::uint32_t capacity;
+    std::string capacity_kib;
+    std::string rom_end;
+};
+
+std::vector<WriteCase> WriteCases()
+{
+    return {{kProtocol384, kCapacity384, "384", "0x60000"}, {kProtocol512, kCapacity512, "512", "0x80000"}};
+}
+
+TEST_F(FastEcuCoreSession, WritesBothCapacitiesWithACorrectedChecksum)
+{
+    for (const WriteCase& test : WriteCases())
+    {
+        SCOPED_TRACE(test.protocol);
+        const std::vector<std::uint8_t> rom = NewRom(test.capacity);
+        std::vector<std::uint8_t> sent = rom;
+        SimulatedColt colt(CounterPattern(kCapacity512), test.capacity);
+        Connect(colt);
+        host_.progress.clear();
+
+        const RunReport report = Execute(WriteRequest(sent, test.protocol));
+
+        EXPECT_EQ(report.outcome, FE_OUTCOME_SUCCESS);
+        EXPECT_EQ(report.error, FE_ERROR_NONE) << report.detail;
+        EXPECT_EQ(colt.Erases(), 1);
+        EXPECT_TRUE(colt.Flash() == FlashAfterWriting(Balanced(rom)));
+        EXPECT_TRUE(sent == rom) << "the caller's ROM was changed";
+        EXPECT_TRUE(colt.AdapterClosed());
+        ExpectCompleteProgress(host_.progress, {"Connect", "Prepare flash", "Erase flash", "Write flash"});
+    }
+    EXPECT_THAT(host_.roms, IsEmpty());
+}
+
+TEST_F(FastEcuCoreSession, TheErasePromptSaysWhatWillBeWritten)
+{
+    for (const WriteCase& test : WriteCases())
+    {
+        SCOPED_TRACE(test.protocol);
+        for (const bool correct : {false, true})
+        {
+            SCOPED_TRACE(correct);
+            const std::vector<std::uint8_t> rom = correct ? Balanced(NewRom(test.capacity)) : NewRom(test.capacity);
+            host_.prompts.clear();
+            host_.answer = [](const Prompt& prompt)
+            { return prompt.kind == FE_PROMPT_BEGIN ? FE_RESPONSE_ACCEPT : FE_RESPONSE_DECLINE; };
+
+            EXPECT_EQ(Execute(WriteRequest(rom, test.protocol)).outcome, FE_OUTCOME_CANCELLED);
+
+            ASSERT_THAT(host_.prompts, ElementsAre(KindIs(FE_PROMPT_BEGIN), KindIs(FE_PROMPT_COLT_ERASE)));
+            const std::map<std::string, std::string> expected{{"capacity_kib", test.capacity_kib},
+                                                              {"writable_start_hex", "0x8000"},
+                                                              {"rom_end_hex", test.rom_end},
+                                                              {"checksum_corrected", correct ? "no" : "yes"}};
+            EXPECT_EQ(host_.prompts[1].arguments, expected);
+        }
+    }
+    EXPECT_EQ(host_.pipe_calls, 0);
+}
+
+TEST_F(FastEcuCoreSession, ACancelDuringTheFirstPromptSkipsTheErasePrompt)
+{
+    host_.answer = [this](const Prompt&)
+    {
+        fe_cancel(session_.get());
+        return FE_RESPONSE_ACCEPT;
+    };
+
+    EXPECT_EQ(Execute(WriteRequest(NewRom(kCapacity384))).outcome, FE_OUTCOME_CANCELLED);
+
+    EXPECT_THAT(host_.prompts, ElementsAre(KindIs(FE_PROMPT_BEGIN)));
+    EXPECT_EQ(host_.pipe_calls, 0);
+}
+
+TEST_F(FastEcuCoreSession, RejectsAWrongSizeRom)
+{
+    for (const WriteCase& test : WriteCases())
+    {
+        SCOPED_TRACE(test.protocol);
+        for (const std::uint32_t size : {test.capacity - 1, test.capacity + 1})
+        {
+            SCOPED_TRACE(size);
+            const RunReport report = Execute(WriteRequest(NewRom(size), test.protocol));
+            EXPECT_EQ(report.outcome, FE_OUTCOME_FAILED);
+            EXPECT_EQ(report.error, FE_ERROR_INVALID_CONFIG) << report.detail;
+        }
+    }
+    EXPECT_THAT(host_.prompts, IsEmpty());
+    EXPECT_EQ(host_.pipe_calls, 0);
+}
+
+TEST_F(FastEcuCoreSession, RefusesARomWithoutAKnownChecksum)
+{
+    std::vector<std::uint8_t> rom = NewRom(kCapacity384);
+    rom[kAreaCode] = 0x00;
+
+    const RunReport report = Execute(WriteRequest(rom));
+
+    EXPECT_EQ(report.outcome, FE_OUTCOME_FAILED);
+    EXPECT_EQ(report.error, FE_ERROR_INVALID_CONFIG) << report.detail;
+    EXPECT_THAT(host_.prompts, IsEmpty());
+    EXPECT_EQ(host_.pipe_calls, 0);
+}
+
+// Runs `action` once, at the given request after the erase.
+void AtRequestAfterErase(SimulatedColt& colt, int request, std::function<void()> action)
+{
+    colt.OnRequest(
+        [&colt, request, action = std::move(action), seen = 0](std::uint8_t) mutable
+        {
+            if (colt.Erases() > 0 && ++seen == request)
+            {
+                action();
+            }
+        });
+}
+
+TEST_F(FastEcuCoreSession, ARejectedPageFailsTheWrite)
+{
+    AtRequestAfterErase(colt_, 20, [this] { colt_.RejectService(0x36, 0x22); });
+
+    const RunReport report = Execute(WriteRequest(NewRom(kCapacity384)));
+
+    EXPECT_EQ(report.outcome, FE_OUTCOME_FAILED);
+    EXPECT_EQ(report.error, FE_ERROR_BAD_RESPONSE) << report.detail;
+    EXPECT_TRUE(colt_.AdapterClosed());
+}
+
+TEST_F(FastEcuCoreSession, ACancelAfterTheEraseStopsTheWrite)
+{
+    int requests_at_cancel = 0;
+    AtRequestAfterErase(colt_, 20,
+                        [&]
+                        {
+                            requests_at_cancel = colt_.Requests();
+                            fe_cancel(session_.get());
+                        });
+
+    EXPECT_EQ(Execute(WriteRequest(NewRom(kCapacity384))).outcome, FE_OUTCOME_CANCELLED);
+
+    EXPECT_EQ(colt_.Requests(), requests_at_cancel);
+    EXPECT_TRUE(colt_.AdapterClosed());
+}
+
+TEST_F(FastEcuCoreSession, AnUnplugMidWriteCanBeRecovered)
+{
+    const std::vector<std::uint8_t> rom = NewRom(kCapacity384);
+    AtRequestAfterErase(colt_, 100, [this] { colt_.Disconnect(); });
+
+    const RunReport unplugged = Execute(WriteRequest(rom));
+
+    EXPECT_EQ(unplugged.outcome, FE_OUTCOME_FAILED);
+    EXPECT_EQ(unplugged.error, FE_ERROR_DISCONNECTED) << unplugged.detail;
+
+    SimulatedColt replugged(colt_.Flash(), kCapacity384);
+    Connect(replugged);
+    const Session session = OpenSession(host_);
+    ASSERT_NE(session, nullptr);
+    const fe_request request = WriteRequest(rom);
+    EXPECT_EQ(RunToEnd(session.get(), &request).outcome, FE_OUTCOME_SUCCESS);
+    EXPECT_TRUE(replugged.Flash() == FlashAfterWriting(Balanced(rom)));
 }
 
 } // namespace

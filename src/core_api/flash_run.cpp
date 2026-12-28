@@ -11,8 +11,11 @@
 #include <variant>
 #include <vector>
 
+#include "src/algorithms/checksum/checksum_result.h"
 #include "src/algorithms/protocol/bytes.h"
 #include "src/backend/adapters/steady_clock/steady_clock.h"
+#include "src/backend/checksum/checksum_selection.h"
+#include "src/backend/checksum/dispatch.h"
 #include "src/backend/config/builtin_catalog.h"
 #include "src/backend/config/catalog.h"
 #include "src/backend/flash/workflow/flash_workflow.h"
@@ -110,11 +113,50 @@ class NoFiles final : public IFileRepository
     }
 };
 
+struct CorrectedRom
+{
+    bytes::Bytes file;
+    bool changed;
+};
+
+// A copy of `file` with the checksum the ECU needs. An error unless the ROM's
+// checksum is known to be right: the app has no one to ask about the rest.
+Result<CorrectedRom> CorrectChecksum(const config::ProtocolSpec& protocol, bytes::Bytes file)
+{
+    const auto image = config::PlaceRomFile(&protocol, std::move(file));
+    if (!image.has_value())
+    {
+        return Fail(ErrorKind::kInvalidConfig,
+                    std::format("the ROM file does not fit this protocol: {}", image.error().detail));
+    }
+    checksum::ChecksumCorrectionOutcome outcome = checksum::ApplyChecksumCorrection(
+        *image, {.make = "Mitsubishi",
+                 .checksum_flag = std::string(config::ChecksumFlag(protocol.checksum)),
+                 .flash_method = std::string(protocol.name),
+                 .mcu_type = std::string(protocol.mcu),
+                 .rom_id = {}});
+    if (!outcome.family_result.has_value())
+    {
+        return Fail(ErrorKind::kInvalidConfig, "the ROM's checksum could not be checked");
+    }
+    // Ok() also covers kDisabled, where the ROM's checksum area is unknown.
+    const ChecksumResult::Status status = outcome.family_result->status;
+    if ((status != ChecksumResult::Status::kUnchanged && status != ChecksumResult::Status::kCorrected) ||
+        !outcome.corrected_file.has_value())
+    {
+        return Fail(ErrorKind::kInvalidConfig,
+                    std::format("the ROM's checksum could not be corrected: {}", outcome.family_result->message));
+    }
+    return CorrectedRom{.file = *std::move(outcome.corrected_file),
+                        .changed = status == ChecksumResult::Status::kCorrected};
+}
+
 // Steps one workflow to its end, taking its prompts and attempts to the host.
 class WorkflowRunner
 {
   public:
-    WorkflowRunner(const fe_host& host, RunCancellation& cancellation) : host_(host), cancellation_(cancellation)
+    WorkflowRunner(const fe_host& host, RunCancellation& cancellation, bool checksum_corrected)
+        : host_(host), cancellation_(cancellation), checksum_corrected_(checksum_corrected)
     {
     }
 
@@ -159,10 +201,14 @@ class WorkflowRunner
             return flash::FlashPromptResponse::kDecline;
         }
         std::vector<fe_argument> arguments;
-        arguments.reserve(prompt.arguments.size());
+        arguments.reserve(prompt.arguments.size() + 1);
         for (const auto& [key, value] : prompt.arguments)
         {
             arguments.push_back({.key = key.c_str(), .value = value.c_str()});
+        }
+        if (*kind == FE_PROMPT_COLT_ERASE)
+        {
+            arguments.push_back({.key = "checksum_corrected", .value = checksum_corrected_ ? "yes" : "no"});
         }
         const fe_prompt question{.kind = *kind,
                                  .arguments = arguments.data(),
@@ -196,6 +242,7 @@ class WorkflowRunner
 
     const fe_host& host_;
     RunCancellation& cancellation_;
+    bool checksum_corrected_;
     SteadyClock clock_;
     HostBytePipe pipe_{host_};
     HostEventSink events_{host_};
@@ -247,20 +294,28 @@ RunResult RunFlash(const fe_host& host, const fe_request& request, RunCancellati
     {
         return Failed({.kind = ErrorKind::kInternal, .detail = "the protocol is missing from the catalog"});
     }
-    if (request.operation == FE_OPERATION_WRITE)
-    {
-        return Failed({.kind = ErrorKind::kUnsupported, .detail = "writing is not implemented"});
-    }
     if (cancellation.Cancelled())
     {
         return {.outcome = FE_OUTCOME_CANCELLED, .error = std::nullopt};
     }
-    return WorkflowRunner(host, cancellation)
-        .Run({.operation = flash::FlashOperation::kRead,
-              .protocol = *protocol,
-              .image = std::nullopt,
-              .paths = {},
-              .display_filename = {}});
+    flash::FlashWorkflowRequest workflow{.operation = flash::FlashOperation::kRead,
+                                         .protocol = *protocol,
+                                         .image = std::nullopt,
+                                         .paths = {},
+                                         .display_filename = {}};
+    bool checksum_corrected = false;
+    if (request.operation == FE_OPERATION_WRITE)
+    {
+        Result<CorrectedRom> rom = CorrectChecksum(*protocol, bytes::Bytes(request.rom, request.rom + request.rom_len));
+        if (!rom.has_value())
+        {
+            return Failed(std::move(rom).error());
+        }
+        workflow.operation = flash::FlashOperation::kWrite;
+        workflow.image = std::move(rom->file);
+        checksum_corrected = rom->changed;
+    }
+    return WorkflowRunner(host, cancellation, checksum_corrected).Run(std::move(workflow));
 }
 
 } // namespace fastecu::core_api
