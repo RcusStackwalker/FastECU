@@ -46,6 +46,8 @@ cc_library(
 fastecu_portable_gtest(
     name = "openport_can_flash_transport_test",
     srcs = ["openport_can_flash_transport_test.cpp"],
+    data = ["testdata/colt_session.txt"],
+    env = {"OPENPORT_COLT_SESSION": "$(location testdata/colt_session.txt)"},
     deps = [
         ":openport_can_flash_transport",
         "//src/algorithms/protocol",

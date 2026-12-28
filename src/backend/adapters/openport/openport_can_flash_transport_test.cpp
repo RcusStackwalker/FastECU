@@ -1,9 +1,16 @@
 #include "src/backend/adapters/openport/openport_can_flash_transport.h"
 
 #include <chrono>
+#include <cstdint>
+#include <cstdlib>
+#include <fstream>
+#include <numeric>
 #include <optional>
+#include <sstream>
 #include <string>
 #include <string_view>
+#include <utility>
+#include <vector>
 
 #include <gmock/gmock.h>
 #include <gtest/gtest.h>
@@ -329,6 +336,70 @@ TEST_F(OpenPortCanFlashTransportTest, IoBeforeOpenIsRejected)
 {
     EXPECT_THAT(transport_.Read(500ms, cancellation_), IsErr(ErrorKind::kDisconnected));
     EXPECT_THAT(transport_.Write(bytes::Bytes(6), cancellation_), IsErr(ErrorKind::kDisconnected));
+}
+
+struct RecordedExchange
+{
+    bytes::Bytes command;
+    std::vector<bytes::Bytes> replies;
+};
+
+// "> <hex>" is a command to the adapter and "< <hex>" one chunk of its reply.
+std::vector<RecordedExchange> LoadRecording(const char *path)
+{
+    std::vector<RecordedExchange> exchanges;
+    std::ifstream file(path);
+    std::string line;
+    while (std::getline(file, line))
+    {
+        std::istringstream fields(line);
+        char direction = 0;
+        fields >> direction;
+        bytes::Bytes data;
+        for (unsigned value = 0; fields >> std::hex >> value;)
+        {
+            data.push_back(static_cast<bytes::Byte>(value));
+        }
+        if (direction == '>')
+        {
+            exchanges.push_back({.command = std::move(data), .replies = {}});
+        }
+        else if (!exchanges.empty())
+        {
+            exchanges.back().replies.push_back(std::move(data));
+        }
+    }
+    return exchanges;
+}
+
+// A real OpenPort 2.0 and Colt ECU, recorded through the desktop driver on
+// 2026-12-28. The security exchange is removed and memory is a counter.
+TEST_F(OpenPortCanFlashTransportTest, ReplaysTheRecordedDesktopSession)
+{
+    const char *path = std::getenv("OPENPORT_COLT_SESSION");
+    ASSERT_NE(path, nullptr);
+    const std::vector<RecordedExchange> recording = LoadRecording(path);
+    ASSERT_EQ(recording.size(), 7U);
+    for (const RecordedExchange& exchange : recording)
+    {
+        pipe_.ExpectWrite(exchange.command, exchange.replies);
+    }
+    ExpectClose(); // not recorded: the desktop bench exits without closing
+
+    ASSERT_THAT(transport_.Configure(kColtCan), IsOk());
+    ASSERT_THAT(transport_.Open(), IsOk());
+
+    ASSERT_THAT(transport_.Write(Raw("\x00\x00\x07\xe0\x10\x85"sv), cancellation_), IsOk());
+    EXPECT_THAT(transport_.Read(500ms, cancellation_), IsOkAnd(Optional(kSessionMessage)));
+
+    bytes::Bytes memory = Raw("\x00\x00\x07\xe8\x63"sv);
+    memory.resize(memory.size() + 192);
+    std::iota(memory.begin() + 5, memory.end(), std::uint8_t{0});
+    ASSERT_THAT(transport_.Write(Raw("\x00\x00\x07\xe0\x23\x80\x56\xa8\xc0"sv), cancellation_), IsOk());
+    EXPECT_THAT(transport_.Read(500ms, cancellation_), IsOkAnd(Optional(memory)));
+
+    EXPECT_THAT(transport_.Close(), IsOk());
+    EXPECT_TRUE(pipe_.Finished());
 }
 
 } // namespace
