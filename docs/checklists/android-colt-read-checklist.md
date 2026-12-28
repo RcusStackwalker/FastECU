@@ -29,13 +29,20 @@ Install the debug APK: `adb install app-debug.apk`.
 
 | Run | Expected | Result |
 | --- | --- | --- |
-| Connect the OpenPort, press "Allow access", deny | Stays "needs your permission"; reading is not offered | Not run |
-| Press "Allow access" again, allow | "Ready" | Not run |
-| 512 KiB read, screen locked for at least 5 minutes of it | Completes; SHA-256 equals the stock ROM's | Not run |
+| Connect the OpenPort, press "Allow access", deny | Stays "needs your permission"; reading is not offered | **Passed 2026-12-28** |
+| Press "Allow access" again, allow | "Ready" | **Passed 2026-12-28** |
+| 512 KiB read, screen locked for at least 5 minutes of it | Completes; SHA-256 equals the stock ROM's | **Passed 2026-12-28** |
 | 384 KiB read | Equals the first 384 KiB of the 512 KiB file | Not run |
-| Unplug the adapter during a read | "The adapter was disconnected" within 2 seconds | Not run |
-| Reconnect, allow access, read 512 KiB | Completes; same SHA-256, without power-cycling the ECU | Not run |
+| Unplug the adapter during a read | "The adapter was disconnected" within 2 seconds | **Passed 2026-12-28**; the time was not measured |
+| Reconnect, allow access, read 512 KiB | Completes; same SHA-256, without power-cycling the ECU | **Passed 2026-12-28** without a power cycle; the SHA-256 of this read was not reported separately |
 | 512 KiB read with the release APK, signed locally, on Android 14 or newer | Completes; same SHA-256. Only a release build proves that the USB permission alone lets the service start | Not run |
-| Cancel during a read, then read 512 KiB | "The read was cancelled", then completes with the same SHA-256 | Not run |
+| Cancel during a read, then read 512 KiB | "The read was cancelled", then completes with the same SHA-256 | Cancelling worked and later reads ran; no full read was reported directly after the cancel |
 
-Until every row of this table has passed, the app is tested in an emulator only.
+Results reported by the maintainer: Samsung Galaxy Z Flip 3 (SM-F711U1), Android 15,
+debug APK of app commit `6b83e6fa`, spare 47110032 ECU, a USB-C cable and a USB-C to
+mini-USB adapter. The first read's SHA-256 was the stock ROM's, and saving it from
+the app ended with "Saved".
+
+Not recorded: whether Android asks for access again after a completed read.
+
+Step 3 of the design has passed only when every row of this table has.

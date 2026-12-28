@@ -235,10 +235,10 @@ listens on the loopback address only and is a development tool, not a feature.
    the Android app the same day; its write has not.
 3. Android app with read only. Gate: 512 KiB read of the spare 47110032 ECU
    matches a desktop read.
-   **Implemented 2026-12-28, emulator only**: that read matched through the
-   development bridge, but the app has not run on a phone. The
+   **Implemented 2026-12-28.** That read matched on a phone over USB and in an
+   emulator through the development bridge. The
    [read checklist](../../checklists/android-colt-read-checklist.md) lists the runs
-   still missing.
+   still missing, among them the release build.
 4. Android write. Gate: a write to the spare ECU, confirmed by a separate
    desktop read, plus a recovery write after unplugging the adapter mid-write.
 
