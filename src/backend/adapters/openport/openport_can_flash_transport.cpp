@@ -30,6 +30,7 @@ constexpr auto kWriteTimeout = 1000ms;
 
 // The adapter names a channel after its protocol.
 constexpr int kChannel = kJ2534Iso15765;
+constexpr char kChannelDigit = '0' + kChannel;
 
 constexpr std::size_t kCanIdSize = 4;
 constexpr std::size_t kMaxIsoTpPayload = 4095;
@@ -336,6 +337,10 @@ Result<std::optional<bytes::Bytes>> OpenPortCanFlashTransport::Read(std::chrono:
         {
             if (const auto *frame = std::get_if<ChannelFrame>(&**event))
             {
+                if (frame->channel != kChannelDigit)
+                {
+                    continue; // another session's channel, still open on the adapter
+                }
                 Result<std::optional<bytes::Bytes>> message = assembler_.Accept(*frame);
                 if (!message.has_value() || message->has_value())
                 {

@@ -236,6 +236,18 @@ TEST_F(OpenPortCanFlashTransportTest, ReadReturnsOneMessage)
     EXPECT_THAT(transport_.Read(500ms, cancellation_), IsOkAnd(Optional(kSessionMessage)));
 }
 
+// A channel left open by a killed logging session can still deliver frames.
+TEST_F(OpenPortCanFlashTransportTest, ReadIgnoresFramesFromOtherChannels)
+{
+    OpenAdapter();
+    pipe_.QueueRead(Raw("ar6\x05\x80\x01\x02\x03\x04"
+                        "ar6\x0b\x00\x01\x02\x03\x04\x00\x00\x07\xe8\x50\x85"
+                        "ar5\x0b\x00\x01\x02\x03\x04\x00\x00\x06\x31\xaa\xbb"
+                        "ar6\x05\x40\x01\x02\x03\x04"sv));
+
+    EXPECT_THAT(transport_.Read(500ms, cancellation_), IsOkAnd(Optional(kSessionMessage)));
+}
+
 TEST_F(OpenPortCanFlashTransportTest, ReadKeepsASecondMessageForTheNextRead)
 {
     OpenAdapter();

@@ -89,7 +89,7 @@ This produces the reference the spec asks for. Tasks 2 and 3 can proceed without
   Expected: exit 0, and the log's `>` lines match the Wire reference table.
 - [ ] **Step 3: Sanitize.** Keep the setup lines, the session-start exchange (`10 85`), the 192-byte read and the close. Remove the security exchanges. Replace the 192 memory bytes with a counter `00 01 02 ...`, keeping every frame boundary, length, type and timestamp.
 - [ ] **Step 4: Resolve differences.** If the log contradicts the Wire reference, or contains any `are` line, stop and report it before continuing: the tables in this plan need correcting first.
-- [ ] **Step 5: Commit** `test(openport): record a sanitized desktop adapter session` and delete the throwaway worktree.
+- [ ] **Step 5: Commit** `test(openport): record a sanitized desktop adapter session`. Keep the throwaway worktree until Task 7 Step 4, then delete it.
 
 ---
 
@@ -358,7 +358,9 @@ cmp /private/tmp/desktop.bin /private/tmp/portable.bin && echo SAME
 
   Expected: `SAME`, both files 524288 bytes. Record both durations.
 - [ ] **Step 2: Check an unplug.** Remove the adapter during a portable `dump`. Expected: a prompt disconnect error. Plug it back in; the next `dump` works.
-- [ ] **Step 3: Write once.** Run the checklist's "Full 512 KiB write in one session" chain with `--driver portable` added. Expected: every step succeeds with one erase trigger. Earlier desktop writes took 46 s; if this takes more than 60 s, investigate before the phone work.
-- [ ] **Step 4: Verify independently.** Power-cycle the ECU, then dump with `--driver desktop` and compare with the intended image from `0x8000` up, and with Step 1's dump below `0x8000`. Expected: identical.
-- [ ] **Step 5: Record** date, ROM id, adapter firmware, commands, durations and SHA-256 hashes in the Colt checklist. `hardware_status` stays `experimental`.
-- [ ] **Step 6: Commit** `docs(openport): record portable driver bench evidence`. Then write the plan for the C interface.
+- [ ] **Step 3: Check recovery from a killed session.** Run a portable `dump`, stop it with `kill -9` partway, then run it again. If the first run after the kill is rejected at `ato6`, stop: `Open` must then reset the adapter and retry once.
+- [ ] **Step 4: Check a desktop write for adapter errors.** The portable driver stops on any `are` reply; the desktop driver ignores them. Record one full desktop write with Task 1's logging build and search the received bytes for `are`. If a healthy write contains one, stop: the driver must tolerate it before it erases anything. The log holds ROM bytes, so keep it local and delete it afterwards.
+- [ ] **Step 5: Write once.** Run the checklist's "Full 512 KiB write in one session" chain with `--driver portable` added. Expected: every step succeeds with one erase trigger. Earlier desktop writes took 46 s; if this takes more than 60 s, investigate before the phone work.
+- [ ] **Step 6: Verify independently.** Power-cycle the ECU, then dump with `--driver desktop` and compare with the intended image from `0x8000` up, and with Step 1's dump below `0x8000`. Expected: identical.
+- [ ] **Step 7: Record** date, ROM id, adapter firmware, commands, durations and SHA-256 hashes in the Colt checklist. `hardware_status` stays `experimental`.
+- [ ] **Step 8: Commit** `docs(openport): record portable driver bench evidence`. Then write the plan for the C interface.
