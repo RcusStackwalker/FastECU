@@ -203,6 +203,7 @@ write.
 
 1. Portable OpenPort driver, used by `fastecu-bench`. Gate: full read matches the
    current driver's, then one write to the spare ECU.
+   **Passed 2026-12-28**; evidence is in the Colt bench checklist.
 2. C header, implementation and boundary tests on desktop.
 3. Android app with read only. Gate: 512 KiB read of the spare 47110032 ECU
    matches a desktop read.

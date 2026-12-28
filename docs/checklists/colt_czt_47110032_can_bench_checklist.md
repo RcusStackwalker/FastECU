@@ -214,3 +214,33 @@ the parent workspace, but it is not part of this repository.
 12. **Only after Steps 0-11 pass repeatably for both capacities and both
     authorization variants on a bench/spare ECU**, consider use on a real
     vehicle.
+
+## Portable OpenPort driver (`fastecu-bench --driver portable`)
+
+**Recorded 2026-12-28** on one spare 47110032 ECU with one OpenPort 2.0
+(firmware `1.17.4869`), macOS, factory security, bench CLI only. This is not
+evidence for the desktop app, a phone, the vendor challenge or another adapter.
+`hardware_status` stays `experimental`.
+
+| Check | Command | Result |
+| --- | --- | --- |
+| Full read, desktop driver | `--driver desktop dump 0x0 0x80000` | 395.9 s, stock |
+| Full read, portable driver | `--driver portable dump 0x0 0x80000` | 395.9 s, identical |
+| Adapter unplugged mid-read | same | `Disconnected` error; the next read started normally |
+| Bench process killed mid-read | same | the next read completed, identical |
+| Write test image, desktop driver | full-write chain | 46.4 s, no `are` reply in the adapter log |
+| Write stock, portable driver | full-write chain | 46.4 s, every step ok, one erase trigger |
+| Full read afterwards, desktop driver | `--driver desktop dump 0x0 0x80000` | 395.9 s, identical to stock |
+
+- The full-write chain is "Full 512 KiB write in one session" in the
+  [bench CLI checklist](bench-cli-checklist.md).
+- The test image was stock with 24 erased bytes changed at `0x4FD00` and
+  `0x70000`, so restoring stock shows the portable write changed both regions.
+  Both changes were read back before the portable write.
+- SHA-256, stock and every full read:
+  `c52e83d190528fc1bf63fb569d7b51b8b363688c5a708f10fb25f4432eff315b`.
+  Test image:
+  `baeb0eeb6206df69860a89d507ddeaea97c45ebaaa27baa495f829492dd64246`.
+- An ECU reset (`11 01`) replaced the power cycle after each write.
+- Not checked: a power cycle, whether the ROM ran after the reset, supply
+  voltage, or an interrupted portable write.
