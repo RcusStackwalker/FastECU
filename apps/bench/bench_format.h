@@ -1,11 +1,17 @@
 #pragma once
 #include <string>
+#include <string_view>
 
 #include "apps/bench/bench_types.h"
 #include "src/backend/ports/error.h"
 
 namespace fastecu::bench
 {
+
+// `text` with every control character written as its JSON escape (\n, \u001b).
+// Operator input reaches messages verbatim, so this keeps it from forging a
+// line or driving the terminal. Quotes and backslashes are left alone.
+std::string EscapeControlCharacters(std::string_view text);
 
 // Human-readable rendering: one step per block, first/last tx/rx as spaced hex.
 // With `stats`, appends an indented derived-throughput line.

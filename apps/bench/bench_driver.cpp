@@ -59,7 +59,7 @@ struct Reporter
         }
         if (!outcome.ok && !outcome.error_detail.empty())
         {
-            diagnostics << outcome.error_detail << '\n';
+            diagnostics << EscapeControlCharacters(outcome.error_detail) << '\n';
         }
     }
 
@@ -449,7 +449,7 @@ int RunCli(IBenchEnvironment& environment, IBenchFiles& files, std::span<const s
             options.json = true;
             return Reporter{options, output, diagnostics}.Fail("command line", parsed.error());
         }
-        diagnostics << parsed.error().detail << '\n';
+        diagnostics << EscapeControlCharacters(parsed.error().detail) << '\n';
         return ExitCodeFor(parsed.error().kind);
     }
 
