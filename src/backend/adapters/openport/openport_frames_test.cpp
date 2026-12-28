@@ -106,8 +106,7 @@ TEST(OpenPortFrameParser, PayloadMayLookLikeFraming)
 
 TEST(OpenPortFrameParser, LengthByteIsUnsigned)
 {
-    bytes::Bytes input = Raw("ar6\xff\x00"sv);
-    input.resize(input.size() + 254, 0x5a);
+    const bytes::Bytes input = Raw(Join("ar6\xff\x00"sv, std::string(254, '\x5a')));
 
     const std::vector<AdapterEvent> events = Parse({input});
 
