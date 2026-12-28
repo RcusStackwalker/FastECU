@@ -43,6 +43,9 @@ phases the reduction toward 100k NLOC: remote-mode deletion, tooling audit,
 transport-level cancellation and shared test ownership, with the completed
 CAN rollout measured against its separately approved growth budget.
 
+The [Android Colt flasher design](superpowers/specs/2026-12-28-android-colt-flasher-design.md)
+proposes a native Android proof of concept over a C interface to the portable core.
+
 Colt cancellation ownership is implemented. The
 [pilot lessons](reference/guarded-transport-pilot-lessons.md) preserve evidence
 from the two unsuccessful size-reduction attempts.
