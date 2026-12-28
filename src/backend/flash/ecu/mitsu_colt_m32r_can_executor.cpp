@@ -569,6 +569,10 @@ Status WriteMem(Ctx& ctx, const FlashPlan& plan, bytes::ByteView rom, PhaseSeque
     }
 
     LogInfo(ctx, std::format("Writing ROM userspace 0x{:x}-0x{:x}...", kUserspaceStart, page_write_end));
+    // Not read back afterwards. The bootloader compares each page with what it
+    // received and sums the block from flash, and it answers the final check
+    // only once its EEPROM save has finished. Reading 352 KiB back would take
+    // 4.5 minutes, because it sends one frame per 5 ms tick.
     if (const Status written = UploadAndCommit(ctx, kUserspaceStart, userspace, CommitCheck::kFull, &write,
                                                static_cast<std::uint32_t>(top.size()));
         !written.has_value())
@@ -578,21 +582,6 @@ Status WriteMem(Ctx& ctx, const FlashPlan& plan, bytes::ByteView rom, PhaseSeque
     }
     write.Complete();
     LogInfo(ctx, "Userspace flash written");
-
-    PhaseReporter verify = phases.Start("Verify userspace", static_cast<int>(userspace.size()) + 1);
-    Result<bytes::Bytes> verify_userspace =
-        ReadFlashRange(ctx, kUserspaceStart, page_write_end - kUserspaceStart, &verify);
-    if (!verify_userspace.has_value())
-    {
-        return std::unexpected(verify_userspace.error());
-    }
-    if (!std::ranges::equal(*verify_userspace, userspace))
-    {
-        LogError(ctx, "Userspace verify failed after write");
-        return Fail(ErrorKind::kBadResponse, "userspace verify mismatch");
-    }
-    LogInfo(ctx, "Userspace flash verified");
-    verify.Complete();
 
     return {};
 }
@@ -612,7 +601,7 @@ Result<FlashExecutionResult> MitsuColtM32rCanExecutor::Run(const MitsuColtM32rCa
 {
     const std::uint32_t rom_end = plan.TransferRegion().start + plan.TransferRegion().length;
     const bool read = plan.Operation() == FlashOperation::kRead;
-    PhaseSequence phases(events, read ? 2 : (rom_end == mitsu_colt_can::kFullRomSize ? 6 : 5));
+    PhaseSequence phases(events, read ? 2 : (rom_end == mitsu_colt_can::kFullRomSize ? 5 : 4));
     PhaseReporter connect = phases.Start(read ? "Connect to ECU" : "Connect", 1);
 
     // The channel owns the 4-byte CAN id envelope and the client owns the

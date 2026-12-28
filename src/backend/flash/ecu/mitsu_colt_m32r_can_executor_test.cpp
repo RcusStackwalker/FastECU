@@ -296,20 +296,6 @@ void ScriptFlashReadChunk(ScriptedCanFlashTransport& transport, std::uint32_t ad
     transport.Exchange(Request(mitsu_colt_can::BuildReadMemoryByAddress(addr, chunk_len)), reply);
 }
 
-void ScriptFlashReadData(ScriptedCanFlashTransport& transport, std::uint32_t start, bytes::ByteView data)
-{
-    const auto section = transport.Section("flash read data");
-    for (std::uint32_t offset = 0; offset < data.size(); offset += mitsu_colt_can::kFlashReadBlockSize)
-    {
-        const std::uint32_t remaining = static_cast<std::uint32_t>(data.size()) - offset;
-        const auto chunk = static_cast<bytes::Byte>(
-            remaining < mitsu_colt_can::kFlashReadBlockSize ? remaining : mitsu_colt_can::kFlashReadBlockSize);
-        bytes::Bytes reply = Response({0x63});
-        reply.insert(reply.end(), data.begin() + offset, data.begin() + offset + chunk);
-        transport.Exchange(Request(mitsu_colt_can::BuildReadMemoryByAddress(start + offset, chunk)), reply);
-    }
-}
-
 // Scripts the full sweep the executor must perform over the plan's transfer
 // region.
 void ScriptFullRead(ScriptedCanFlashTransport& transport, const fastecu::flash::FlashPlan& plan, bytes::Byte fill)
@@ -488,7 +474,20 @@ void ScriptTopAndUserspaceWrite(ScriptedCanFlashTransport& transport, const byte
     ScriptTopRegionWrite(transport, rom);
     ScriptUploadAndCommit(transport, mitsu_colt_can::kWriteRoutineRamAddr, mitsu_colt_can::kWritePageRoutine);
     ScriptUploadAndCommit(transport, mitsu_colt_can::kUserspaceStart, UserspaceOf(rom), kUserspaceChecksumBytes);
-    ScriptFlashReadData(transport, mitsu_colt_can::kUserspaceStart, UserspaceOf(rom));
+}
+
+// Scripts a userspace write up to the final check, whose reply is left to the
+// caller.
+void ScriptUserspaceUpToFinalCheck(ScriptedCanFlashTransport& transport, const bytes::Bytes& rom)
+{
+    const auto section = transport.Section("userspace up to final check");
+    ScriptUploadFrames(transport, mitsu_colt_can::kUserspaceStart, UserspaceOf(rom));
+    transport.Exchange(Request(mitsu_colt_can::BuildRequestDownload(mitsu_colt_can::kCrcTransferAddress,
+                                                                    mitsu_colt_can::kCrcTransferSize)),
+                       Response({0x74}));
+    transport.Exchange(Request(mitsu_colt_can::BuildTransferDataFrames(kUserspaceChecksumBytes).front()),
+                       Response({0x76}));
+    transport.Exchange(Request(mitsu_colt_can::BuildRoutineCheckCrc(mitsu_colt_can::kUserspaceStart)));
 }
 
 TEST(MitsuColtM32rCanExecutor, TransportSetupReturnsThePlansWireParameters)
@@ -868,7 +867,6 @@ TEST(MitsuColtM32rCanExecutor, WriteBoundsTheDefaultProtocolTo384KiB)
     ScriptUploadAndCommit(transport, mitsu_colt_can::kWriteRoutineRamAddr, mitsu_colt_can::kWritePageRoutine);
     ScriptUnlockAndErase(transport);
     ScriptUploadAndCommit(transport, mitsu_colt_can::kUserspaceStart, UserspaceOf(rom), kUserspaceChecksumBytes);
-    ScriptFlashReadData(transport, mitsu_colt_can::kUserspaceStart, UserspaceOf(rom));
 
     ASSERT_THAT(executor.Execute(*plan, transport, clock, cancellation, events), fastecu::testing::IsOk());
     EXPECT_TRUE(transport.ScriptConsumed());
@@ -882,8 +880,7 @@ TEST(MitsuColtM32rCanExecutor, WriteBoundsTheDefaultProtocolTo384KiB)
             entered.push_back(event.phase_name);
         }
     }
-    EXPECT_THAT(entered,
-                testing::ElementsAre("Connect", "Prepare flash", "Erase flash", "Write flash", "Verify userspace"));
+    EXPECT_THAT(entered, testing::ElementsAre("Connect", "Prepare flash", "Erase flash", "Write flash"));
 }
 
 TEST(MitsuColtM32rCanExecutor, WriteLeavesTheTopRegionAloneWhenItAlreadyMatches)
@@ -905,7 +902,6 @@ TEST(MitsuColtM32rCanExecutor, WriteLeavesTheTopRegionAloneWhenItAlreadyMatches)
     // the scripted frame is [0x36, 0x12, 0x34], so both the running sum and
     // its big-endian split are pinned independently of the implementation.
     ScriptUploadAndCommit(transport, mitsu_colt_can::kUserspaceStart, UserspaceOf(rom), kUserspaceChecksumBytes);
-    ScriptFlashReadData(transport, mitsu_colt_can::kUserspaceStart, UserspaceOf(rom));
 
     const auto result = executor.Execute(*plan, transport, clock, cancellation, events);
 
@@ -917,8 +913,7 @@ TEST(MitsuColtM32rCanExecutor, WriteLeavesTheTopRegionAloneWhenItAlreadyMatches)
     EXPECT_THAT(events.logs, Contains(Pair(LogLevel::kInfo, "Flash erased")));
     EXPECT_THAT(events.logs, Contains(Pair(LogLevel::kInfo, "Writing ROM userspace 0x8000-0x60000...")));
     EXPECT_THAT(events.logs, Contains(Pair(LogLevel::kInfo, "Userspace flash written")));
-    EXPECT_THAT(events.logs, Contains(Pair(LogLevel::kInfo, "Userspace flash verified")));
-    EXPECT_THAT(events.phase_progress_calls, Each(testing::Field(&fastecu::RecordedPhaseProgress::phase_count, 6)));
+    EXPECT_THAT(events.phase_progress_calls, Each(testing::Field(&fastecu::RecordedPhaseProgress::phase_count, 5)));
     EXPECT_THAT(events.logs, Not(Contains(Pair(LogLevel::kInfo, "Top 128KB written"))));
     EXPECT_EQ(result->operation, FlashOperation::kWrite);
     EXPECT_THAT(result->read_bytes, Eq(std::nullopt));
@@ -930,9 +925,9 @@ TEST(MitsuColtM32rCanExecutor, WriteLeavesTheTopRegionAloneWhenItAlreadyMatches)
             entered.push_back(event.phase_name);
         }
     }
-    EXPECT_THAT(entered, testing::ElementsAre("Connect", "Compare top region", "Prepare flash", "Erase flash",
-                                              "Write flash", "Verify userspace"));
-    EXPECT_THAT(events.phase_progress_calls, Each(testing::Field(&fastecu::RecordedPhaseProgress::phase_count, 6)));
+    EXPECT_THAT(entered,
+                testing::ElementsAre("Connect", "Compare top region", "Prepare flash", "Erase flash", "Write flash"));
+    EXPECT_THAT(events.phase_progress_calls, Each(testing::Field(&fastecu::RecordedPhaseProgress::phase_count, 5)));
 }
 
 // A 512 KB write against a fresh scripted transport; construction guarantees a valid plan.
@@ -975,7 +970,7 @@ TEST_F(MitsuColtM32rCanWriteExecutor, WriteErasesOnceWhenTheTopRegionDiffers)
     EXPECT_THAT(events.logs, Contains(Pair(LogLevel::kInfo, "Top 128KB differs, it will be erased and written")));
     EXPECT_THAT(events.logs, Contains(Pair(LogLevel::kInfo, "Writing top 128KB 0x60000-0x80000...")));
     EXPECT_THAT(events.logs, Contains(Pair(LogLevel::kInfo, "Top 128KB written")));
-    EXPECT_THAT(events.logs, Contains(Pair(LogLevel::kInfo, "Userspace flash verified")));
+    EXPECT_THAT(events.logs, Contains(Pair(LogLevel::kInfo, "Userspace flash written")));
 
     // One write phase covers both regions, and userspace continues where the
     // top region stopped.
@@ -1067,18 +1062,73 @@ TEST(MitsuColtM32rCanExecutor, WriteStopsReadingTheTopRegionAtTheFirstMismatched
     EXPECT_THAT(events.logs, Contains(Pair(LogLevel::kInfo, "Top 128KB differs, it will be erased and written")));
 }
 
-TEST_F(MitsuColtM32rCanWriteExecutor, WriteFailsWhenTheUserspaceVerifyMismatches)
+// The app does not read flash back, so the ECU's own replies are the only
+// evidence of a good write. Each case below ends a 384 KiB userspace write
+// with a reply that must not be reported as success.
+struct MitsuColtM32rCanUserspaceOutcome : ::testing::Test
 {
-    ScriptWriteThroughRoutineUploads(transport);
-    ScriptUnlockAndErase(transport);
-    ScriptUploadAndCommit(transport, mitsu_colt_can::kUserspaceStart, UserspaceOf(rom));
-    ScriptFlashRead(transport, mitsu_colt_can::kUserspaceStart,
-                    mitsu_colt_can::kUserspaceEnd - mitsu_colt_can::kUserspaceStart, 0xFF);
+    MitsuColtM32rCanUserspaceOutcome()
+    {
+        ScriptBootloadHandshake(transport);
+        ScriptUploadAndCommit(transport, mitsu_colt_can::kEraseRoutineRamAddr, mitsu_colt_can::kErasePageRoutine);
+        ScriptUploadAndCommit(transport, mitsu_colt_can::kWriteRoutineRamAddr, mitsu_colt_can::kWritePageRoutine);
+        ScriptUnlockAndErase(transport);
+    }
 
-    ASSERT_THAT(executor.Execute(plan, transport, clock, cancellation, events),
-                fastecu::testing::IsErr(ErrorKind::kBadResponse));
-    EXPECT_TRUE(transport.ScriptConsumed());
-    EXPECT_THAT(events.logs, Contains(Pair(LogLevel::kError, "Userspace verify failed after write")));
+    void ExpectWriteFails(ErrorKind kind)
+    {
+        const auto plan = WritePlan(rom, kProtocol384);
+        ASSERT_THAT(plan, fastecu::testing::IsOk());
+        ASSERT_THAT(executor.Execute(*plan, transport, clock, cancellation, events), fastecu::testing::IsErr(kind));
+        EXPECT_TRUE(transport.ScriptConsumed());
+        EXPECT_THAT(events.logs, Contains(Pair(LogLevel::kError, "ROM userspace write failed")));
+        EXPECT_THAT(events.logs, Not(Contains(Pair(LogLevel::kInfo, "Userspace flash written"))));
+    }
+
+    ScriptedCanFlashTransport transport;
+    FakeClock clock;
+    RecordingEventSink events;
+    fastecu::ManualCancellationToken cancellation;
+    MitsuColtM32rCanExecutor executor;
+    const bytes::Bytes rom = WriteRom384();
+};
+
+TEST_F(MitsuColtM32rCanUserspaceOutcome, WriteFailsWhenTheEcuRejectsAUserspacePage)
+{
+    const auto pages = mitsu_colt_can::BuildTransferDataFrames(UserspaceOf(rom));
+    transport.Exchange(Request(mitsu_colt_can::BuildRequestDownload(0x8000, 0x58000)), Response({0x74}));
+    transport.Exchange(Request(pages[0]), Response({0x76}));
+    // The bootloader compared the programmed page with what it received, and
+    // they differ.
+    transport.Exchange(Request(pages[1]), Response({0x7f, 0x36, 0x71}));
+
+    ExpectWriteFails(ErrorKind::kBadResponse);
+}
+
+TEST_F(MitsuColtM32rCanUserspaceOutcome, WriteFailsWhenTheFinalCheckReportsAMismatch)
+{
+    ScriptUserspaceUpToFinalCheck(transport, rom);
+    transport.QueueRead(Response({0x71, 0xe1, 0x01}));
+
+    ExpectWriteFails(ErrorKind::kBadResponse);
+}
+
+TEST_F(MitsuColtM32rCanUserspaceOutcome, WriteFailsWhenTheEepromSaveFails)
+{
+    ScriptUserspaceUpToFinalCheck(transport, rom);
+    transport.QueueRead(Response({0x7f, 0x31, 0x78}));
+    transport.QueueRead(Response({0x7f, 0x31, 0x10}));
+
+    ExpectWriteFails(ErrorKind::kBadResponse);
+}
+
+TEST_F(MitsuColtM32rCanUserspaceOutcome, WriteFailsWhenTheFinalCheckNeverCompletes)
+{
+    ScriptUserspaceUpToFinalCheck(transport, rom);
+    transport.QueueRead(Response({0x7f, 0x31, 0x78}));
+    transport.QueueNoFrame();
+
+    ExpectWriteFails(ErrorKind::kTimeout);
 }
 
 TEST_F(MitsuColtM32rCanWriteExecutor, WriteStopsWhenTheReflashUnlockIsRejected)
@@ -1563,9 +1613,6 @@ TEST_F(MitsuColtM32rCanWriteExecutor, WriteFailsWhenTheUserspaceCrcCheckIsReject
     }
     ASSERT_NE(last, nullptr);
     EXPECT_LT(last->done, last->total);
-    EXPECT_EQ(std::ranges::count(events.phase_progress_calls, "Verify userspace",
-                                 &fastecu::RecordedPhaseProgress::phase_name),
-              0);
 }
 
 TEST_F(MitsuColtM32rCanWriteExecutor, TopWriteAbortsWhenTheEraseHelperChecksumRequestIsRejected)
@@ -1953,13 +2000,13 @@ TEST(MitsuColtM32rCanExecutor, FinalReadSuccessSurvivesLateCancellation)
     EXPECT_TRUE(transport.ScriptConsumed());
 }
 
-TEST(MitsuColtM32rCanExecutor, FinalVerifyMismatchSurvivesLateCancellation)
+TEST(MitsuColtM32rCanExecutor, FinalWriteSuccessSurvivesLateCancellation)
 {
     auto owned_transport = std::make_unique<ScriptedCanFlashTransport>();
     auto& transport = *owned_transport;
     FakeClock clock;
     fastecu::ManualCancellationToken token;
-    CancelAtPhaseProgressSink events(token, "Verify userspace", 0x58000);
+    CancelAtPhaseProgressSink events(token, "Write flash", 0x58000 + 1);
     const auto rom = WriteRom384();
     auto plan = WritePlan(rom, kProtocol384);
     ASSERT_THAT(plan, fastecu::testing::IsOk());
@@ -1968,13 +2015,11 @@ TEST(MitsuColtM32rCanExecutor, FinalVerifyMismatchSurvivesLateCancellation)
     ScriptUploadAndCommit(transport, mitsu_colt_can::kWriteRoutineRamAddr, mitsu_colt_can::kWritePageRoutine);
     ScriptUnlockAndErase(transport);
     ScriptUploadAndCommit(transport, 0x8000, UserspaceOf(rom));
-    ScriptFlashRead(transport, 0x8000, 0x58000, 0xFF);
     auto attempt = fastecu::flash::BindFlashAttempt(*plan, std::make_unique<MitsuColtM32rCanExecutor>(),
                                                     std::move(owned_transport));
     const auto result = attempt->Run(clock, token, events);
     EXPECT_TRUE(events.Triggered());
-    ASSERT_THAT(result, fastecu::testing::IsErr(ErrorKind::kBadResponse));
-    EXPECT_THAT(events.logs, Contains(Pair(LogLevel::kError, "Userspace verify failed after write")));
+    ASSERT_THAT(result, fastecu::testing::IsOk());
     EXPECT_TRUE(transport.ScriptConsumed());
 }
 
