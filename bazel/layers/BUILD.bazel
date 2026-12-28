@@ -2,6 +2,7 @@
 # depend on it by layer name instead of a hand-copied list of package paths.
 #
 #   algorithms -> backend -> platform -> ui -> apps
+#                         -> core_api -> native apps
 #
 # Dependencies flow one way and a group grants visibility to *consumers*, so a
 # package's `default_visibility` names the layers allowed to depend on it. Each
@@ -29,6 +30,12 @@ package_group(
 package_group(
     name = "ui",
     packages = ["//src/ui/..."],
+)
+
+# The C interface a native app uses, and its implementation.
+package_group(
+    name = "core_api",
+    packages = ["//src/core_api/..."],
 )
 
 # Every package under //src, for shared test support that any layer may use.
@@ -105,6 +112,7 @@ package_group(
     name = "backend_and_above",
     includes = [
         ":backend",
+        ":core_api",
         ":platform",
         ":tests",
         ":ui",

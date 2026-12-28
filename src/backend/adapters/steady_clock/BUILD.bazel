@@ -1,0 +1,22 @@
+load("@rules_cc//cc:cc_library.bzl", "cc_library")
+load("//bazel:gtest_targets.bzl", "fastecu_portable_gtest")
+
+package(default_visibility = ["//bazel/layers:backend_and_above"])
+
+cc_library(
+    name = "steady_clock",
+    srcs = ["steady_clock.cpp"],
+    hdrs = ["steady_clock.h"],
+    deps = ["//src/backend/ports"],
+)
+
+fastecu_portable_gtest(
+    name = "steady_clock_test",
+    srcs = ["steady_clock_test.cpp"],
+    deps = [
+        ":steady_clock",
+        "//src/backend/ports",
+        "//src/backend/ports/testing:result_matchers",
+        "@googletest//:gtest",
+    ],
+)

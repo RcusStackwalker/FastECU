@@ -84,7 +84,8 @@ typedef struct {
     /* 0 once every byte is accepted, negative on failure. */
     int32_t (*pipe_write)(void *ctx, const uint8_t *buf, uint32_t len, uint32_t timeout_ms);
     void (*on_log)(void *ctx, int32_t level, const char *text);
-    void (*on_progress)(void *ctx, int32_t done, int32_t total);
+    /* Phase name, index and count, with done and total within the phase. */
+    void (*on_progress)(void *ctx, const fe_progress *progress);
     /* Blocks until the operator answers. */
     int32_t (*on_prompt)(void *ctx, const fe_prompt *prompt);
     /* Bytes are valid only during the call. */
@@ -205,6 +206,7 @@ write.
    current driver's, then one write to the spare ECU.
    **Passed 2026-12-28**; evidence is in the Colt bench checklist.
 2. C header, implementation and boundary tests on desktop.
+   **Implemented 2026-12-28** in `src/core_api`; it has not run on hardware.
 3. Android app with read only. Gate: 512 KiB read of the spare 47110032 ECU
    matches a desktop read.
 4. Android write. Gate: a write to the spare ECU, confirmed by a separate

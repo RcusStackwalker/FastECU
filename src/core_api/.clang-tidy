@@ -1,0 +1,12 @@
+# fastecu_core.h is a C interface, so its names follow C style with an fe_
+# prefix. Everything else here keeps the repository's names.
+InheritParentConfig: true
+CheckOptions:
+  - key: readability-identifier-naming.StructIgnoredRegexp
+    value: '^fe_[a-z_]+$'
+  - key: readability-identifier-naming.TypedefIgnoredRegexp
+    value: '^fe_[a-z_]+$'
+  - key: readability-identifier-naming.FunctionIgnoredRegexp
+    value: '^fe_[a-z_]+$'
+  - key: readability-identifier-naming.EnumConstantIgnoredRegexp
+    value: '^FE_[A-Z0-9_]+$'

@@ -1,0 +1,88 @@
+load("@rules_cc//cc:cc_library.bzl", "cc_library")
+load("//bazel:gtest_targets.bzl", "fastecu_portable_gtest")
+
+package(default_visibility = ["//visibility:private"])
+
+exports_files(
+    [".clang-tidy"],
+    visibility = ["//visibility:public"],
+)
+
+# The contract alone.
+cc_library(
+    name = "fastecu_core",
+    hdrs = ["fastecu_core.h"],
+    visibility = ["//bazel/layers:apps"],
+)
+
+cc_library(
+    name = "header_is_c",
+    srcs = ["header_is_c.c"],
+    implementation_deps = [":fastecu_core"],
+)
+
+cc_library(
+    name = "flash_run",
+    srcs = ["flash_run.cpp"],
+    hdrs = ["flash_run.h"],
+    implementation_deps = [
+        ":host_adapters",
+        "//src/algorithms/checksum",
+        "//src/algorithms/protocol",
+        "//src/backend/adapters/steady_clock",
+        "//src/backend/checksum:checksum_selection",
+        "//src/backend/checksum:dispatch",
+        "//src/backend/config:builtin_catalog",
+        "//src/backend/config:catalog",
+        "//src/backend/flash/workflow:flash_workflow",
+    ],
+    deps = [
+        ":fastecu_core",
+        "//src/backend/flash:flash_executor",
+        "//src/backend/ports",
+    ],
+)
+
+# What an app links: the implementation behind fastecu_core.h.
+cc_library(
+    name = "entry_points",
+    srcs = ["entry_points.cpp"],
+    implementation_deps = [
+        ":fastecu_core",
+        ":flash_run",
+        ":plain_text",
+        "//src/backend/ports",
+    ],
+    visibility = ["//bazel/layers:apps"],
+)
+
+fastecu_portable_gtest(
+    name = "fastecu_core_test",
+    srcs = ["fastecu_core_test.cpp"],
+    deps = [
+        ":entry_points",  # keep: the implementation under test
+        ":fastecu_core",
+        "//src/core_api/testing:simulated_colt",
+        "@googletest//:gtest",
+    ],
+)
+
+cc_library(
+    name = "host_adapters",
+    srcs = ["host_adapters.cpp"],
+    hdrs = ["host_adapters.h"],
+    implementation_deps = [
+        ":plain_text",
+        "//src/backend/adapters/openport:openport_can_flash_transport",
+    ],
+    deps = [
+        ":fastecu_core",
+        "//src/backend/flash:flash_transport_source",
+        "//src/backend/ports",
+    ],
+)
+
+cc_library(
+    name = "plain_text",
+    hdrs = ["plain_text.h"],
+)

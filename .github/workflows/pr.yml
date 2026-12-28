@@ -88,8 +88,8 @@ jobs:
         with:
           api-key: ${{ secrets.BUILDBUDDY_API_KEY }}
 
-      # Compile/link only: the gate is that everything under src/backend and
-      # src/algorithms builds with the NDK. Uses the NDK preinstalled on the runner image.
+      # Compile/link only: the gate is that everything under src/backend,
+      # src/algorithms and src/core_api builds with the NDK. Uses the NDK preinstalled on the runner image.
       - name: Check portable core reaches no platform code and builds for Android arm64
         run: |
           export ANDROID_NDK_HOME="${ANDROID_NDK_LATEST_HOME:-$ANDROID_NDK_HOME}"
@@ -203,7 +203,7 @@ jobs:
       # in FuzzTest's unit-test mode, replaying every committed seed.
       - name: Test portable code under sanitizers
         run: |
-          bazel test -k --config=asan //src/algorithms/... //src/backend/...
+          bazel test -k --config=asan //src/algorithms/... //src/backend/... //src/core_api/...
 
   mutation:
     name: Mutation testing (changed lines, advisory)

@@ -25,7 +25,7 @@ build:fuzz-common --copt=-D_LIBCPP_HARDENING_MODE=_LIBCPP_HARDENING_MODE_DEBUG
 
 # ASan + UBSan over the portable tests and fuzz harnesses. Harnesses run in
 # FuzzTest's unit-test mode: their committed seeds replay under the sanitizers.
-# Use with: bazel test --config=asan //src/algorithms/... //src/backend/...
+# Use with: bazel test --config=asan //src/algorithms/... //src/backend/... //src/core_api/...
 build:asan --config=fuzz-common
 build:asan --copt=-fsanitize=address,undefined
 build:asan --linkopt=-fsanitize=address,undefined

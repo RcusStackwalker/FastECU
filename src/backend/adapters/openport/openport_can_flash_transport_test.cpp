@@ -146,6 +146,19 @@ TEST_F(OpenPortCanFlashTransportTest, OpenTimesOutWhenTheAdapterIsSilent)
     EXPECT_TRUE(pipe_.Finished());
 }
 
+TEST_F(OpenPortCanFlashTransportTest, OpenTimesOutWhileFramesKeepArriving)
+{
+    clock_.SetNowAutoAdvance(50ms);
+    std::vector<bytes::Bytes> replies(100, Raw("ar6\x05\x10\x01\x02\x03\x04"sv));
+    replies.push_back(kAck); // far too late
+    pipe_.ExpectWrite(Raw("ata\r\n"), std::move(replies));
+    ExpectClose();
+
+    ASSERT_THAT(transport_.Configure(kColtCan), IsOk());
+    EXPECT_THAT(transport_.Open(), IsErr(ErrorKind::kTimeout));
+    EXPECT_TRUE(pipe_.Finished());
+}
+
 TEST_F(OpenPortCanFlashTransportTest, OpenSkipsRepliesBeforeTheVersion)
 {
     pipe_.ExpectWrite(Raw("ata\r\n"), {kAck});

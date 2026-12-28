@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # The portable-core gate (docs/modularization-plan.md, step 7). Everything under
-# //src/backend and //src/algorithms is portable by definition, so:
+# //src/backend, //src/algorithms and //src/core_api is portable by definition, so:
 #
 #   1. no //src/platform label may be reachable from it, however many deps away
 #      (a query, so it needs no NDK), and
@@ -15,7 +15,7 @@ set -euo pipefail
 
 cd "$(dirname "$0")/.."
 
-portable='//src/backend/... + //src/algorithms/...'
+portable='//src/backend/... + //src/algorithms/... + //src/core_api/...'
 
 violations="$(bazel query "filter('^//src/platform/', deps($portable))")"
 if [[ -n "$violations" ]]; then
@@ -28,4 +28,4 @@ if [[ -n "$violations" ]]; then
     exit 1
 fi
 
-bazel build -k --config=android --config=release "$@" //src/backend/... //src/algorithms/...
+bazel build -k --config=android --config=release "$@" //src/backend/... //src/algorithms/... //src/core_api/...
