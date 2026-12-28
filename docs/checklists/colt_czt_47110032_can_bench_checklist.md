@@ -79,6 +79,13 @@ the parent workspace, but it is not part of this repository.
      read after a power cycle matches the file. The app does not read flash
      back itself.
 
+   **Recorded 2026-12-28** on one spare 47110032 ECU, `mitsu_ecu_m32r_can`: one
+   write of stock userspace took 36 s, with one erase trigger and no `23`
+   request after the handshake. A separate full 512 KiB read matched the file
+   below `0x60000` and showed the top region untouched. The ECU had not
+   restarted when first checked; the ROM ran after an ECU reset (`11 01`).
+   `mitsu_ecu_m32r_can_vendor_ext` is not covered.
+
 5. **Qualify 512 KiB writes separately on the bench ECU.** For each `_512kb`
    protocol, select Write with a known-good file exactly `0x80000` bytes.
    Confirm files of `0x7FFFF` and `0x80001` bytes are rejected before any
@@ -114,6 +121,13 @@ the parent workspace, but it is not part of this repository.
    in the bootloader and the retry succeeded. `_vendor_ext_512kb` is not covered.
    These runs used the earlier sequence, which compared the top region first and
    read userspace back afterwards.
+
+   **Recorded 2026-12-28** on the same ECU and protocol, with the sequence above:
+   two complete writes, one with both regions changed and one back to stock.
+   Each took 46 s, with one erase trigger, no `23` request after the handshake,
+   and an identical separate 512 KiB read. The ROM ran after each, the second
+   time straight after a power cut. The interrupted case was not repeated,
+   because the order after the erase is unchanged.
 
 6. **Exercise cancellation and recovery for each capacity.** Confirm the main
    erase warning appears before worker startup and before its
