@@ -10,7 +10,9 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
+import org.junit.Rule
 import org.junit.Test
+import org.junit.rules.Timeout
 
 private class RecordingHost(
     val progressed: (Progress) -> Unit = {},
@@ -58,6 +60,9 @@ private class WatchedPipe(
 }
 
 class NativeReadTest {
+    @get:Rule
+    val limit: Timeout = Timeout.seconds(60)
+
     private class Broken : RuntimeException("broken")
 
     private val host = RecordingHost()

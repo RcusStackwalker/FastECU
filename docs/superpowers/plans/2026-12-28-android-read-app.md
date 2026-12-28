@@ -197,6 +197,7 @@ class RunController(core: FlashCore, lastRead: LastRead, worker: Executor) {
     fun start(rom: ColtRom, openPipe: () -> BytePipe): Boolean  // false while a run is active
     fun answerStart(accept: Boolean)
     fun cancel()
+    fun rom(): ByteArray?  // behind ReadDone
     fun markSaved()
     fun dismiss()  // back to Idle; ignored while a run is active
 }
@@ -207,7 +208,7 @@ class LastRead(directory: File) { fun store(rom: ByteArray); fun load(): ByteArr
   - `AReadGoesFromConfirmToDone`, with the SHA-256 of the returned bytes.
   - `DecliningReturnsToIdle`, `CancelAnswersAnOpenPrompt`, `CancelShowsCancellingUntilTheCoreReturns`.
   - `AnUnknownPromptIsDeclined` and `TheErasePromptIsDeclined`.
-  - `ASecondStartIsRefused`.
+  - `ASecondStartIsRefused`, and `AnUnsavedReadIsNotReplacedByStarting`.
   - `ThePipeIsClosedAfterEveryOutcome`, including an exception and a pipe that fails to open.
   - `AnExceptionBecomesAFailure`.
   - `AnUnsavedReadIsRestored`: a new controller over the same `LastRead` starts in `ReadDone(saved = false)`.
