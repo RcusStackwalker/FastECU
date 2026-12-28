@@ -184,6 +184,14 @@ another write. The app must say so before a write, on Cancel, and after any
 failure past the erase. The ECU bootloader stays intact and accepts a repeat
 write.
 
+The app keeps the ROM being written in its own storage from the moment the erase is
+accepted until the write succeeds. After an interrupted write, even one that ended
+the app, it offers to write the same ROM again.
+
+Any file of exactly 384 or 512 KiB that the core accepts may be written. The core
+recognises a Colt ROM only by its size and one checksum byte, so the erase question
+shows the file's name and SHA-256, and warns when the checksum had to be corrected.
+
 ## Build
 
 - Bazel builds `libfastecu_core.so`, extending the existing Android configuration
