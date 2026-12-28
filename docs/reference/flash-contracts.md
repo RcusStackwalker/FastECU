@@ -97,13 +97,13 @@ hardware qualification.
 
 ### Colt cancellation ownership
 
-Colt's read and comparison loops return cancellation through the next exchange;
+Colt's read loop returns cancellation through the next exchange;
 a refused unsent request is quiet, while may-have-started cancellation retains
 its warning with the request address. A precancelled direct Execute call is
 refused in plan admission with `cancelled before setup`, before any events or
 I/O; an invalid plan still reports its validation error first. An accepted
 erase reply can produce its completion event before the next request is refused.
-Complete ROM data and verification failures retain their meaning after late
+Complete ROM data and a finished write retain their meaning after late
 cancellation. Family abort returns and confirmations remain separate owners.
 
 The [pilot results](colt-cancellation-centralization-results.md) own measurements,

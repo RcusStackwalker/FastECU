@@ -337,11 +337,22 @@ TEST(FlashDialogTest, coltEraseTriggerWarnsWithTheWritableWindow)
     ASSERT_TRUE(question.text.contains("exact 512 KiB ROM"));
     ASSERT_TRUE(question.text.contains("(0x0000-0x8000)"));
     ASSERT_TRUE(question.text.contains("only 0x8000-0x7FFFF is writable"));
+    ASSERT_TRUE(question.text.contains("The top 128 KiB (0x60000-0x80000) is always erased and written too"));
+    ASSERT_FALSE(question.text.contains("differs from the file"));
     ASSERT_EQ(question.buttons, QMessageBox::Yes | QMessageBox::Cancel);
     ASSERT_EQ(question.default_button, QMessageBox::Cancel);
     ASSERT_EQ(question.accept, QMessageBox::Yes);
     ASSERT_EQ(question.accepted, FlashPromptResponse::kAccept);
     ASSERT_EQ(question.declined, FlashPromptResponse::kDecline);
+}
+
+TEST(FlashDialogTest, coltEraseTriggerDoesNotMentionTheTopRegionFor384KiB)
+{
+    const auto question = FlashDialog::promptQuestion(
+        {FlashPromptKind::kColtEraseTrigger,
+         {{"capacity_kib", "384"}, {"writable_start_hex", "0x8000"}, {"rom_end_hex", "0x5FFFF"}}});
+    ASSERT_TRUE(question.text.contains("exact 384 KiB ROM"));
+    ASSERT_FALSE(question.text.contains("top 128 KiB"));
 }
 
 TEST(FlashDialogTest, inspectReadDefaultsToSaving)

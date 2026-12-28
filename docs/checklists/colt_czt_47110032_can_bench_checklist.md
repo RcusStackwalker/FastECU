@@ -64,49 +64,50 @@ the parent workspace, but it is not part of this repository.
    Confirm files of `0x5FFFF` and `0x60001` bytes are rejected before any
    confirmation or worker starts. Confirm the warning says file bytes
    `0x00000`-`0x08000` are ignored, the ECU bootloader stays unchanged, and
-   only `0x08000`-`0x60000` is written and verified. Then confirm:
+   only `0x08000`-`0x60000` is written. Then confirm:
 
-   - no top-128-KiB comparison read, `erase_combined`/`write_top` helper
-     upload, or request at/above `0x60000` occurs;
+   - no `23` read request, `erase_combined`/`write_top` helper upload, or
+     request at/above `0x60000` occurs;
    - the stock erase-page and write-page routine uploads to `0x805568` and
      `0x8054AC` complete;
    - every source byte keeps its absolute file offset (file offset `0x08000`
      targets ECU address `0x08000`, with no userspace re-basing);
    - write progress is monotonic on one `0/0x58000` through
      `0x58000/0x58000` scale; and
-   - the immediate byte-for-byte read-back verifies `0x08000`-`0x60000`, with
-     no read, erase, or write request below `0x08000`.
+   - no erase or write request targets below `0x08000`, and a separate full
+     read after a power cycle matches the file. The app does not read flash
+     back itself.
 
 5. **Qualify 512 KiB writes separately on the bench ECU.** For each `_512kb`
    protocol, select Write with a known-good file exactly `0x80000` bytes.
    Confirm files of `0x7FFFF` and `0x80001` bytes are rejected before any
    confirmation or worker starts. Confirm the warning says file bytes
    `0x00000`-`0x08000` are ignored, the ECU bootloader stays unchanged, and
-   the aggregate write/verify range is `0x08000`-`0x80000`. Confirm source file
+   the write range is `0x08000`-`0x80000`. Confirm source file
    offsets remain absolute ECU addresses throughout. Confirm there is one
-   erase warning and exactly one erase trigger (`31 E0`) per write. Then
-   exercise all three cases, reading the full ROM back after each one: the app
-   does not re-read the top region, because the bootloader compares every page
-   as it writes it.
+   erase warning and exactly one erase trigger (`31 E0`) per write. The app
+   reads no flash before or after a write, because the bootloader compares
+   every page as it writes it. A separate full read is therefore the only
+   independent check, and each case below needs one.
 
-   - **Top differs:** the log reports `Top 128KB differs, it will be erased and
-     written`, the combined erase and top write helpers upload to
-     `0x805568`/`0x8054AC`, the top region is written first, and userspace
-     follows after the stock write routine is uploaded again.
-   - **Top matches:** re-run with the same ROM and confirm `Top 128KB already
-     matches, leaving it alone`, with only the stock routines uploaded.
+   - **Complete write:** the combined erase and top write helpers upload to
+     `0x805568`/`0x8054AC`, the top region is always written first, and
+     userspace follows after the stock write routine is uploaded again. The
+     log ends with `Userspace flash written`.
    - **Interrupted:** cut power after `Top 128KB written` and before userspace
      finishes. Reconnect with the factory-security protocol of the same
      capacity (the vendor challenge is answered by the erased userspace) and
      repeat the full write.
-   - In every case, confirm the userspace read-back verifies
-     `0x08000`-`0x60000`, progress is monotonic, and no read, erase, or write
-     request targets below `0x08000`.
+   - In every case, confirm the debug log has no `23` read request, progress is
+     monotonic, and no erase or write request targets below `0x08000`. Then
+     power-cycle, read the full 512 KiB, and compare it with the file.
 
    **Recorded 2026-12-27** on one spare 47110032 ECU, `mitsu_ecu_m32r_can_512kb`:
    all three cases passed, each with one erase trigger and an identical full
    read-back. Power was cut about 6 s into the userspace write; the ECU stayed
    in the bootloader and the retry succeeded. `_vendor_ext_512kb` is not covered.
+   These runs used the earlier sequence, which compared the top region first and
+   read userspace back afterwards.
 
 6. **Exercise cancellation and recovery for each capacity.** Confirm the main
    erase warning appears before worker startup and before its
@@ -145,8 +146,7 @@ the parent workspace, but it is not part of this repository.
    Do not read those three as the only places a long stall can happen. The
    exchange an operator is most likely to meet one at is TransferData: a
    384 KiB userspace write sends about 1,400 of them (`0x58000` bytes at 256
-   bytes per frame) and the read-back verify makes about 1,900 more chunk
-   exchanges (192 bytes each), and any single one can sit for ~30 s. Expect
+   bytes per frame), and any single one can sit for ~30 s. Expect
    the UI to appear stalled for that long anywhere in the run, and wait rather
    than pulling power — an interruption mid-TransferData is as capable of
    bricking the unit as one mid-unlock or mid-erase.
