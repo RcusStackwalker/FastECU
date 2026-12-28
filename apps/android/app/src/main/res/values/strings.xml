@@ -1,5 +1,41 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">FastECU</string>
-    <string name="core_version">Core interface %1$d</string>
+
+    <string name="title">Read a Colt ROM</string>
+    <string name="adapter">Adapter</string>
+    <string name="no_adapter">No adapter. Connect an OpenPort 2.0.</string>
+    <string name="adapter_ready">Ready</string>
+    <string name="adapter_missing">Not connected</string>
+    <string name="allow_access">Allow access</string>
+    <string name="address">Address</string>
+    <string name="rom_size">ROM size</string>
+    <string name="kib">%1$d KiB</string>
+    <string name="read_rom">Read ROM</string>
+
+    <string name="confirm_title">Ready to read?</string>
+    <string name="confirm_start">Turn the ignition on. Keep the phone, adapter and battery connected until the read ends. Reading does not change the ECU.</string>
+    <string name="start_reading">Start reading</string>
+    <string name="cancel">Cancel</string>
+    <string name="cancelling">Cancelling…</string>
+    <string name="connecting">Connecting</string>
+    <string name="step">Step %1$d of %2$d: %3$s</string>
+
+    <string name="read_done">Read %1$d KiB</string>
+    <string name="sha256">SHA-256: %1$s</string>
+    <string name="save_rom">Save ROM</string>
+    <string name="saved">Saved</string>
+    <string name="save_failed">The ROM could not be saved there. It is still in the app: try again or choose another place.</string>
+    <string name="share_log">Share log</string>
+    <string name="close">Close</string>
+    <string name="discard_question">This ROM has not been saved. Discard it?</string>
+    <string name="discard">Discard</string>
+    <string name="keep">Keep</string>
+
+    <string name="read_cancelled">The read was cancelled. The ECU was not changed.</string>
+    <string name="failed_disconnected">The adapter was disconnected. The ECU was not changed. Reconnect it and read again.</string>
+    <string name="failed_other">The read failed. The ECU was not changed.</string>
+
+    <string name="channel_reading">Reading</string>
+    <string name="notification_reading">Reading the ROM</string>
 </resources>

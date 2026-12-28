@@ -1,27 +1,80 @@
 package io.github.rcusstackwalker.fastecu
 
+import android.Manifest
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
-import androidx.compose.foundation.layout.padding
+import androidx.activity.result.contract.ActivityResultContracts.CreateDocument
+import androidx.activity.result.contract.ActivityResultContracts.RequestPermission
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Scaffold
-import androidx.compose.material3.Text
-import androidx.compose.ui.Modifier
-import androidx.compose.ui.res.stringResource
-import io.github.rcusstackwalker.fastecu.core.NativeCore
+import androidx.compose.material3.darkColorScheme
+import androidx.compose.material3.lightColorScheme
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import io.github.rcusstackwalker.fastecu.core.ColtRom
+import io.github.rcusstackwalker.fastecu.run.ReadService
+import io.github.rcusstackwalker.fastecu.ui.ReadActions
+import io.github.rcusstackwalker.fastecu.ui.ReadScreen
+import io.github.rcusstackwalker.fastecu.ui.suggestedName
+import java.time.LocalDateTime
 
 class MainActivity : ComponentActivity() {
+    private val app get() = application as FastEcuApp
+
+    private val chooseFile =
+        registerForActivityResult(CreateDocument("application/octet-stream")) { uri -> uri?.let(app.saver::save) }
+
+    // Without this permission the read still runs; only its notification is hidden.
+    private val allowNotifications = registerForActivityResult(RequestPermission()) {}
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
+        val actions =
+            ReadActions(
+                read = ::read,
+                answerStart = app.controller::answerStart,
+                cancel = app.controller::cancel,
+                save = ::save,
+                shareLog = ::shareLog,
+                close = {
+                    app.saver.forgetFailure()
+                    app.controller.dismiss()
+                },
+            )
         setContent {
-            MaterialTheme {
-                Scaffold { padding ->
-                    Text(stringResource(R.string.core_version, NativeCore.apiVersion()), Modifier.padding(padding))
-                }
+            val state by app.controller.state.collectAsState()
+            val saveFailed by app.saver.failed.collectAsState()
+            MaterialTheme(if (isSystemInDarkTheme()) darkColorScheme() else lightColorScheme()) {
+                ReadScreen(state, saveFailed, app.adapters, actions)
             }
         }
+    }
+
+    private fun read(rom: ColtRom, adapter: Int) {
+        if (
+            Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+                checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+        ) {
+            allowNotifications.launch(Manifest.permission.POST_NOTIFICATIONS)
+        }
+        ReadService.start(this, rom, adapter)
+    }
+
+    private fun save() {
+        app.controller.rom()?.let { chooseFile.launch(suggestedName(it.size / 1024, LocalDateTime.now())) }
+    }
+
+    private fun shareLog() {
+        val send =
+            Intent(Intent.ACTION_SEND)
+                .setType("text/plain")
+                .putExtra(Intent.EXTRA_TEXT, app.controller.log.value.joinToString("\n"))
+        startActivity(Intent.createChooser(send, null))
     }
 }

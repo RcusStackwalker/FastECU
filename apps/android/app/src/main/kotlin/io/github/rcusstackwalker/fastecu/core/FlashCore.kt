@@ -49,7 +49,7 @@ object CorePrompt {
     const val COLT_ERASE = 2
 }
 
-interface FlashCore {
+fun interface FlashCore {
     /** The caller opens [pipe] before this and closes it after the run. */
     fun openRun(pipe: BytePipe, host: ReadHost): CoreRun
 }

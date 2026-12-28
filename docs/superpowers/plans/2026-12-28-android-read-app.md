@@ -18,7 +18,7 @@
 - No flashing rule or adapter command in Kotlin. The shim converts types only.
 - Release APK: `arm64-v8a` only, no `INTERNET` permission, no TCP code.
 - `bazel test //...` and desktop builds need no JDK, Android SDK, NDK or Gradle; Android targets are tagged `manual`.
-- TCP servers bind `127.0.0.1` only. The emulator reaches them at `10.0.2.2`.
+- TCP servers bind `127.0.0.1` only. The emulator reaches them through `adb reverse`, on its own loopback address.
 - ROM data in tests is synthetic. ROMs are never logged, shared with the log or backed up (`allowBackup="false"`).
 - Kotlin and lint warnings are errors, without suppressions. Tool versions are exact, in one version catalog. GitHub Actions are pinned by commit.
 - Hardware runs (Task 7) need the maintainer's go-ahead at that time. `hardware_status` stays `experimental`.
@@ -230,7 +230,7 @@ class LastRead(directory: File) { fun store(rom: ByteArray); fun load(): ByteArr
 
 **Interfaces:**
 - Consumes: `RunController` from Task 4, `TcpPipe` from Task 3.
-- Produces: `interface AdapterSource { val label: String; val ready: StateFlow<Boolean>; fun requestAccess(); fun open(): BytePipe }` and `fun debugAdapters(context: Context): List<AdapterSource>`. The debug source's address defaults to `10.0.2.2:29100` and can be edited.
+- Produces: `interface AdapterSource { val label: String; val ready: StateFlow<Boolean>; fun requestAccess(); fun open(): BytePipe }` and `fun debugAdapters(): List<AdapterSource>`. The debug source's address defaults to `127.0.0.1:29100` and can be edited.
 
 Screen copy:
 
@@ -249,7 +249,7 @@ Screen copy:
   - `DismissingThePickerKeepsTheRom` and `AFailedSaveKeepsTheRom`.
 - [ ] **Step 2: Run** `./gradlew connectedDebugAndroidTest`. Expected: FAIL.
 - [ ] **Step 3: Implement.**
-  - `ReadService` is a foreground service of type `connectedDevice` that owns the one `RunController`, shows progress and Cancel in its notification, and holds a partial wake lock for the length of a run. Denied notification permission does not stop a read.
+  - `ReadService` is a foreground service of type `connectedDevice` that starts the read on the `RunController` the application holds, shows progress and Cancel in its notification, and holds a partial wake lock for the length of a run. Denied notification permission does not stop a read.
   - Android 14 and newer allow that service type only after a USB permission request or with a listed manifest permission. The debug manifest adds `CHANGE_NETWORK_STATE` for the TCP adapter; release relies on USB.
   - Saving writes through `ACTION_CREATE_DOCUMENT` with mode `wt`, reads the file back and compares it before `markSaved`. The suggested name is `colt-<384|512>k-<yyyyMMdd-HHmm>.bin`.
   - The result screen shows size and SHA-256. "Share log" sends text only.

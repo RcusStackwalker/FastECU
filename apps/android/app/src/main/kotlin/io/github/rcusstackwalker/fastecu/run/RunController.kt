@@ -148,8 +148,15 @@ class RunController(private val core: FlashCore, private val lastRead: LastRead,
     private inner class Host(private val rom: ColtRom) : ReadHost {
         override fun onLog(level: Int, text: String) = addLog(text)
 
+        // The core reports every ECU reply, over a hundred a second. Whole percents
+        // are enough for the screen and the notification.
         override fun onProgress(progress: Progress) =
-            synchronized(lock) { mutableState.value = RunState.Running(progress, cancelRequested) }
+            synchronized(lock) {
+                val shown = (state.value as? RunState.Running)?.progress
+                if (shown == null || shown.index != progress.index || percent(shown) != percent(progress)) {
+                    mutableState.value = RunState.Running(progress, cancelRequested)
+                }
+            }
 
         // This app only reads, so it knows no other question.
         override fun onPrompt(kind: Int, arguments: Map<String, String>): Boolean {
@@ -175,6 +182,8 @@ class RunController(private val core: FlashCore, private val lastRead: LastRead,
 
     private companion object {
         const val LOG_LINES = 1000
+
+        fun percent(progress: Progress) = if (progress.total <= 0) 0 else progress.done * 100L / progress.total
 
         fun sha256(data: ByteArray): String =
             MessageDigest.getInstance("SHA-256").digest(data).joinToString("") { "%02x".format(it) }

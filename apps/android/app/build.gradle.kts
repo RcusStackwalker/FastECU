@@ -66,6 +66,7 @@ dependencies {
     androidTestImplementation(libs.compose.ui.test.junit4)
     androidTestImplementation(libs.androidx.junit)
     androidTestImplementation(libs.androidx.runner)
+    androidTestImplementation(libs.androidx.espresso.intents)
     debugImplementation(libs.compose.ui.test.manifest)
 }
 
@@ -96,12 +97,6 @@ abstract class CollectNativeLibs : DefaultTask() {
             library.copyTo(out.resolve("$abi/${library.name}"))
         }
     }
-}
-
-// Exact versions of everything resolved, in gradle.lockfile. After changing a
-// version: ./gradlew dependencies --write-locks
-dependencyLocking {
-    lockAllConfigurations()
 }
 
 androidComponents {

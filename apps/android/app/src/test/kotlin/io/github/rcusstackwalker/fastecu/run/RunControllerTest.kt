@@ -131,6 +131,27 @@ class RunControllerTest {
     }
 
     @Test
+    fun progressIsPublishedOncePerPercentAndPhase() {
+        val published = mutableListOf<Progress?>()
+        core.body = { host ->
+            for (phase in 1..2) {
+                for (done in 0..2000) {
+                    host.onProgress(Progress("phase $phase", phase, 2, done, 2000))
+                    val shown = (controller.state.value as RunState.Running).progress
+                    if (published.lastOrNull() != shown) published += shown
+                }
+            }
+            ReadResult.Cancelled
+        }
+        startAndAccept()
+        await<RunState.Cancelled>()
+
+        assertEquals(202, published.size)
+        assertEquals(Progress("phase 1", 1, 2, 0, 2000), published.first())
+        assertEquals(Progress("phase 2", 2, 2, 2000, 2000), published.last())
+    }
+
+    @Test
     fun decliningEndsTheRun() {
         start()
         await<RunState.ConfirmStart>()

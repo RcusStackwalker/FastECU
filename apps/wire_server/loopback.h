@@ -31,7 +31,7 @@ class Socket
 };
 
 // Listens on 127.0.0.1 only, so nothing outside this computer can reach the
-// adapter behind it. An Android emulator sees that address as 10.0.2.2.
+// adapter behind it. An Android emulator reaches it through `adb reverse`.
 class LoopbackListener
 {
   public:

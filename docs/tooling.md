@@ -44,9 +44,11 @@ scripts/android-emulator-tests.sh
 ```
 
 `apps/wire_server` lets the debug app reach an adapter over TCP. Both programs
-listen on this computer only; an emulator reaches them at `10.0.2.2`:
+listen on this computer only, and `adb reverse` gives an emulator the same port:
 
 ```bash
+"$ANDROID_HOME/platform-tools/adb" reverse tcp:29100 tcp:29100
+
 # A simulated OpenPort and Colt with a made-up ROM.
 bazel run //apps/wire_server:colt_simulator -- --port 29100
 
@@ -54,8 +56,8 @@ bazel run //apps/wire_server:colt_simulator -- --port 29100
 bazel run //apps/wire_server/bridge:openport_bridge -- --device /dev/cu.usbmodemXXXX --port 29100
 ```
 
-After changing a version in `gradle/libs.versions.toml`, update the lock file with
-`./gradlew :app:dependencies --write-locks`.
+After changing a version in `gradle/libs.versions.toml`, update the lock files with
+`./gradlew dependencies :app:dependencies --write-locks`.
 
 In CI, `Android app (build and JVM tests)` blocks a merge. `Android app (emulator,
 advisory)` only reports: a failure is a warning on the pull request and in the job

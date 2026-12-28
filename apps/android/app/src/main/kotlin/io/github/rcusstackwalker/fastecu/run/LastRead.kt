@@ -4,6 +4,7 @@ import io.github.rcusstackwalker.fastecu.core.ColtRom
 import java.io.File
 import java.io.FileOutputStream
 import java.io.IOException
+import java.nio.file.Files
 
 /**
  * The ROM just read, kept in the app's own storage until the operator saves or
@@ -35,7 +36,11 @@ class LastRead(private val directory: File) {
         }
 
     fun clear() {
-        file.delete()
-        temporary.delete()
+        try {
+            Files.deleteIfExists(file.toPath())
+            Files.deleteIfExists(temporary.toPath())
+        } catch (_: IOException) {
+            // The next launch offers this ROM again, which loses nothing.
+        }
     }
 }
