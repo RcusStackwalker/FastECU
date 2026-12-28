@@ -154,12 +154,6 @@ Result<FlashPlan> BuildMitsuColtM32rCanPlan(FlashOperation operation, std::strin
                              {{"capacity_kib", capacity_kib},
                               {"writable_start_hex", std::format("0x{:x}", mitsu_colt_can::kUserspaceStart)},
                               {"rom_end_hex", rom_end}}}};
-        if ((*variant)->capacity == mitsu_colt_can::kFullRomSize)
-        {
-            fields.confirmations.push_back(
-                ConfirmationSpec{ConfirmationSpec::Id::kTopRegionBootstrap,
-                                 {{"top_region_start_hex", "0x60000"}, {"rom_end_hex", rom_end}}});
-        }
     }
 
     auto plan = ValidateAndBuild(std::move(fields));

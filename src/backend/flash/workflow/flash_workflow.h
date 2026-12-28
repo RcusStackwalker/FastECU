@@ -36,7 +36,6 @@ enum class FlashPromptKind
 {
     kBegin,
     kColtEraseTrigger,
-    kColtTopRegionBootstrap,
     kInspectRead,
     kCycleIgnition,
     kConfirmSh7058Read,

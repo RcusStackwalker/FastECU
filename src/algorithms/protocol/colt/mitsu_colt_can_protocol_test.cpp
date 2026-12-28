@@ -98,14 +98,3 @@ TEST(TestMitsuColtCanProtocol, erase_and_write_page_routines_match_colt_flasher_
     ASSERT_EQ(kErasePageRoutine[0], std::uint8_t(0x94));
     ASSERT_EQ(kWritePageRoutine[0], std::uint8_t(0x94));
 }
-TEST(TestMitsuColtCanProtocol, erase_and_write_redirect_routines_match_reflash_dir_checksums)
-{
-    // Checksums verified against mmc-patches/m32r/47110032/reflash/
-    // build output -- see
-    // docs/superpowers/specs/2026-07-11-z37a-top128k-can-reflash-design.md
-    // in the parent claude-hobby project.
-    ASSERT_EQ(sizeof(kEraseRedirectRoutine), size_t(160));
-    ASSERT_EQ(sizeof(kWriteRedirectRoutine), size_t(176));
-    ASSERT_EQ(Checksum(kEraseRedirectRoutine), std::uint16_t(0x5079));
-    ASSERT_EQ(Checksum(kWriteRedirectRoutine), std::uint16_t(0x4eae));
-}

@@ -491,8 +491,6 @@ Result<FlashPromptStep> ConfirmationPrompt(const ConfirmationSpec& confirmation)
         return FlashPromptStep{FlashPromptKind::kCycleIgnition, confirmation.arguments};
     case kEraseTrigger:
         return FlashPromptStep{FlashPromptKind::kColtEraseTrigger, confirmation.arguments};
-    case kTopRegionBootstrap:
-        return FlashPromptStep{FlashPromptKind::kColtTopRegionBootstrap, confirmation.arguments};
     case kStartKlineRead:
         return FlashPromptStep{FlashPromptKind::kConfirmSh7058Read, confirmation.arguments};
     case kKernelBootstrap:
@@ -641,8 +639,7 @@ using KernelFreeKlineWorkflow = KernelFreeWorkflow<Executor, IKlineFlashTranspor
 template <typename Executor, typename Transport, KernelBackedPlanBuilder Build>
 using KernelBackedWorkflow = SingleAttemptFlashWorkflow<Executor, Transport, &PrepareWithProtocolKernel<Build>>;
 
-// Colt write plans carry EraseTrigger, and the 512 KiB variants also
-// TopRegionBootstrap; read plans carry neither.
+// Colt write plans carry EraseTrigger; read plans carry no confirmation.
 using ColtWorkflow = KernelFreeCanWorkflow<MitsuColtM32rCanExecutor, &BuildMitsuColtM32rCanPlan>;
 using SubaruHitachiM32rCanWorkflow =
     KernelFreeCanWorkflow<SubaruHitachiM32rCanExecutor, &BuildSubaruHitachiM32rCanPlan>;

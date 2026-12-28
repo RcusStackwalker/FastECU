@@ -47,7 +47,6 @@ struct ConfirmationSpec
         // dialog-free executor starts; declining prevents execution of the
         // bound attempt. Presence in the plan does not prove a grant.
         kEraseTrigger,
-        kTopRegionBootstrap,
         // Requires confirmation that external programming voltage is applied
         // because the adapter cannot supply it, before the attempt runs.
         kApplyProgrammingVoltage,

@@ -52,28 +52,6 @@ constexpr std::size_t kWriteRoutineSize = 176;
 extern const std::array<bytes::Byte, kEraseRoutineSize> kErasePageRoutine;
 extern const std::array<bytes::Byte, kWriteRoutineSize> kWritePageRoutine;
 
-// RAM-resident redirect erase/write helpers. Structural siblings of
-// kErasePageRoutine/kWritePageRoutine above (same RAM slots, same command
-// sequences), each with a fixed +0x058000 (kTopRegionStart-kUserspaceStart)
-// added to the target address before touching flash -- baked into the
-// assembled bytes below, not recomputed at runtime. The bootloader's
-// RequestDownload handler hard-validates write targets to
-// [kUserspaceStart, kUserspaceEnd) (see colt_commented.S ~0x5d4c), and its
-// erase-trigger (RoutineControl 224) always sweeps that entire hardcoded
-// range regardless of any declared RequestDownload window (~0x59b4), so a
-// client-declared carrier address in
-// [kUserspaceStart, kUserspaceStart+kTopRegionLength) is what actually
-// reaches the otherwise-unwritable kTopRegionStart-kTopRegionEnd range.
-// See docs/superpowers/specs/2026-07-11-z37a-top128k-can-reflash-design.md
-// in the parent claude-hobby project. erase_redirect32170.S additionally
-// bounds-checks the incoming address (only redirects addresses below
-// kUserspaceStart+kTopRegionLength; everything else no-ops) since the
-// erase-trigger's hardcoded sweep would otherwise walk past the physical
-// 512KB flash boundary. Built from
-// mmc-patches/m32r/47110032/reflash/{erase,write}_redirect32170.S.
-extern const std::array<bytes::Byte, kEraseRoutineSize> kEraseRedirectRoutine;
-extern const std::array<bytes::Byte, kWriteRoutineSize> kWriteRedirectRoutine;
-
 // Single-erase 512 KiB helpers. The erase sweep calls kEraseCombinedRoutine
 // once per userspace block; the first two calls also erase the two top blocks.
 // kWriteTopRoutine programs logical [0x8000,0x28000) at +0x58000 and points the
