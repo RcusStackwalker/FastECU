@@ -27,7 +27,12 @@ std::vector<std::uint8_t> SyntheticRom()
 
 } // namespace
 
-SimulatedPipe::SimulatedPipe(const SimulationOptions& options) : colt_(SyntheticRom(), kRomSize)
+SimulatedEcu::SimulatedEcu() : flash(SyntheticRom())
+{
+}
+
+SimulatedPipe::SimulatedPipe(SimulatedEcu& ecu, const SimulationOptions& options)
+    : ecu_(ecu), colt_(ecu.flash, kRomSize)
 {
     colt_.OnRequest(
         [this, options](std::uint8_t)
@@ -37,7 +42,18 @@ SimulatedPipe::SimulatedPipe(const SimulationOptions& options) : colt_(Synthetic
             {
                 colt_.Disconnect();
             }
+            if (options.disconnect_after_erase.has_value() && !ecu_.disconnected_after_erase && colt_.Erases() > 0 &&
+                ++requests_after_erase_ >= *options.disconnect_after_erase)
+            {
+                ecu_.disconnected_after_erase = true;
+                colt_.Disconnect();
+            }
         });
+}
+
+SimulatedPipe::~SimulatedPipe()
+{
+    ecu_.flash = colt_.Flash();
 }
 
 fastecu::Result<std::size_t> SimulatedPipe::Read(std::span<std::uint8_t> buffer, std::chrono::milliseconds timeout)

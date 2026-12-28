@@ -51,12 +51,12 @@
 - Test: `apps/wire_server/simulated_pipe_test.cpp`
 
 **Interfaces:**
-- Produces: `colt_simulator --keep-flash yes` (each connection starts with the flash the last one left) and `--disconnect-after-erase REQUESTS` (once per process, this many requests after the first erase).
+- Produces: `colt_simulator --keep-flash 1` (each connection starts with the flash the last one left) and `--disconnect-after-erase REQUESTS` (once per process, this many requests after the first erase).
 - Produces: `struct SimulatedEcu { std::vector<std::uint8_t> flash; bool disconnected_after_erase = false; }` with a default constructor making the synthetic ROM; `SimulatedPipe(SimulatedEcu& ecu, const SimulationOptions& options)`, which writes the flash back when it is destroyed.
 
 - [ ] **Step 1: Write the failing tests:** `AnotherConnectionSeesTheFlashOfTheLastOne`, `DisconnectsOnceAfterTheErase` (the second connection completes a full write), `WithoutKeepFlashEveryConnectionStartsFresh`.
 - [ ] **Step 2: Run** `bazel test //apps/wire_server/...`. Expected: FAIL.
-- [ ] **Step 3: Implement.** `colt_simulator` owns one `SimulatedEcu`, and resets it before each client unless `--keep-flash yes`.
+- [ ] **Step 3: Implement.** `colt_simulator` owns one `SimulatedEcu`, and resets it before each client unless `--keep-flash 1`.
 - [ ] **Step 4: Run** again, with `--config=asan` and `bazel run //:clang_tidy -- //apps/wire_server/...`. Expected: PASS, 0 findings.
 - [ ] **Step 5: Commit** `test(wire_server): keep the simulated ECU's flash between connections`
 
@@ -90,7 +90,7 @@ interface CoreRun : Closeable {
 @JvmStatic external fun write(session: Long, protocolId: String, rom: ByteArray): Int
 ```
 
-- [ ] **Step 1: Write the failing tests** against a simulator with `--keep-flash yes`. `TestRom` makes a 512 KiB ROM that differs from the simulator's in every byte, with `0xC2` at `0x3FFCB`, and can return it with the balance word at `0x3FFC0` set as the ECU needs it (the rule is `Balanced` in `fastecu_core_test.cpp`).
+- [ ] **Step 1: Write the failing tests** against a simulator with `--keep-flash 1`. `TestRom` makes a 512 KiB ROM that differs from the simulator's in every byte, with `0xC2` at `0x3FFCB`, and can return it with the balance word at `0x3FFC0` set as the ECU needs it (the rule is `Balanced` in `fastecu_core_test.cpp`).
   - `WritesTheRomWithItsChecksumCorrected`: the result is `Written`; a read afterwards returns the simulator's old bytes below `0x8000` and the balanced ROM from there on. The array passed in is unchanged.
   - `TheErasePromptCarriesItsArguments`: `capacity_kib` `512`, `writable_start_hex` `0x8000`, `rom_end_hex` `0x80000`, `checksum_corrected` `yes`, and `no` for the balanced ROM.
   - `DecliningTheEraseLeavesTheFlashAlone`: `Cancelled`, and a read returns the old ROM.
@@ -170,7 +170,7 @@ fun answer(accept: Boolean)      // replaces answerStart; answers whichever ques
 
 **Interfaces:**
 - Consumes: everything Task 3 produces.
-- Produces: simulators on 29103 (`--keep-flash yes`), 29104 (`--keep-flash yes --disconnect-after-erase 100`) and 29105 (`--keep-flash yes --delay-ms 5`).
+- Produces: simulators on 29103 (`--keep-flash 1`), 29104 (`--keep-flash 1 --disconnect-after-erase 100`) and 29105 (`--keep-flash 1 --delay-ms 5`).
 
 Screen copy:
 
