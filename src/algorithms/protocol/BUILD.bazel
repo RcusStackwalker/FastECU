@@ -4,6 +4,7 @@ load("//bazel:gtest_targets.bzl", "fastecu_portable_gtest")
 package(default_visibility = [
     "//bazel/layers:algorithms_and_above",
     "//bazel/layers:apps_bench",
+    "//bazel/layers:apps_wire_server",
 ])
 
 cc_library(

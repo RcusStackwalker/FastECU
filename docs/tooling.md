@@ -25,7 +25,7 @@ Android cross-compilation from Unix hosts with the same default flag.
 ## Android app
 
 The app in `apps/android` is built by Gradle around a library that Bazel builds
-([ADR 0031](adr/0031-build-the-android-app-with-gradle.md)). It needs a JDK 17 or
+([ADR 0031](adr/0031-use-gradle-for-the-android-app.md)). It needs a JDK 17 or
 newer, an Android SDK in `ANDROID_HOME`, and NDK 29.0.14206865:
 
 ```bash
@@ -41,6 +41,17 @@ scripts/android-apk-check.sh apps/android/app/build/outputs/apk/release/app-rele
 
 # With an emulator running.
 scripts/android-emulator-tests.sh
+```
+
+`apps/wire_server` lets the debug app reach an adapter over TCP. Both programs
+listen on this computer only; an emulator reaches them at `10.0.2.2`:
+
+```bash
+# A simulated OpenPort and Colt with a made-up ROM.
+bazel run //apps/wire_server:colt_simulator -- --port 29100
+
+# A real OpenPort. The app then talks to a real ECU: follow the bench checklist.
+bazel run //apps/wire_server/bridge:openport_bridge -- --device /dev/cu.usbmodemXXXX --port 29100
 ```
 
 In CI, `Android app (build and JVM tests)` blocks a merge. `Android app (emulator,

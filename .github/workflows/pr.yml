@@ -470,7 +470,7 @@ jobs:
       matrix:
         include:
           - os: ubuntu-26.04
-            scope: ''
+            scope: '//... //apps/android/jni:fastecu_jni' # manual, so //... leaves it out
           - os: windows-latest
             scope: '--scope-os windows'
     steps:

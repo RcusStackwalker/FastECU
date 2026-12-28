@@ -1,0 +1,5 @@
+# JNI finds a function by its name, which spells out the Kotlin class.
+InheritParentConfig: true
+CheckOptions:
+  - key: readability-identifier-naming.FunctionIgnoredRegexp
+    value: '^Java_[A-Za-z0-9_]+$'

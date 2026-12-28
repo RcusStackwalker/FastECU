@@ -5,6 +5,7 @@ package(
     default_testonly = True,
     default_visibility = [
         "//apps/bench:__subpackages__",
+        "//apps/wire_server:__pkg__",
         "//bazel/layers:src",
         "//bazel/layers:tests",
     ],
@@ -198,6 +199,7 @@ cc_library(
     # The desktop composition-root tests assert Results like every other layer.
     visibility = [
         "//apps/bench:__subpackages__",
+        "//apps/wire_server:__pkg__",
         "//bazel/layers:apps_desktop",
         "//bazel/layers:src",
         "//bazel/layers:tests",

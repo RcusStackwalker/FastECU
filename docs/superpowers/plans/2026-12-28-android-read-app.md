@@ -41,7 +41,7 @@
 | `apps/android/app/src/main/kotlin/…/run/` | `RunController`, `RunState`, `LastRead`, `ReadService` |
 | `apps/android/app/src/main/kotlin/…/ui/` | screens and wording |
 | `apps/android/app/src/debug/` | `TcpPipe`, its `AdapterSource`, `INTERNET` permission |
-| `apps/wire_server/` | loopback server, `colt-simulator`, `openport-bridge` |
+| `apps/wire_server/` | loopback server, `colt_simulator`, `openport_bridge` |
 | `scripts/android-native-libs.sh` | builds and copies the JNI libraries for Gradle |
 | `scripts/android-apk-check.sh` | release APK rules |
 
@@ -52,7 +52,7 @@
 ### Task 1: An app that loads the core, tested in CI at every layer
 
 **Files:**
-- Create: `docs/adr/0031-build-the-android-app-with-gradle.md` (and its row in `docs/adr/README.md`), `apps/android/jni/{fastecu_jni.cpp,BUILD.bazel}`, `scripts/android-native-libs.sh`, `scripts/android-apk-check.sh`, the Gradle project under `apps/android/` (`settings.gradle.kts`, `build.gradle.kts`, `gradle.properties`, `gradle/libs.versions.toml`, wrapper, `app/build.gradle.kts`, manifest, `MainActivity.kt`, `core/NativeCore.kt`)
+- Create: `docs/adr/0031-use-gradle-for-the-android-app.md` (and its row in `docs/adr/README.md`), `apps/android/jni/{fastecu_jni.cpp,BUILD.bazel}`, `scripts/android-native-libs.sh`, `scripts/android-apk-check.sh`, the Gradle project under `apps/android/` (`settings.gradle.kts`, `build.gradle.kts`, `gradle.properties`, `gradle/libs.versions.toml`, wrapper, `app/build.gradle.kts`, manifest, `MainActivity.kt`, `core/NativeCore.kt`)
 - Modify: `MODULE.bazel` (`rules_java`), `bazel/android.bazelrc`, `bazel/platforms/BUILD.bazel` (`android_x86_64`), `scripts/android-cross-compile.sh`, `.github/workflows/pr.yml`, `.bazelignore`, `.gitignore`, `sonar-project.properties`, `docs/tooling.md`
 - Test: `app/src/test/…/core/NativeCoreTest.kt`, `app/src/androidTest/…/LaunchTest.kt`
 
@@ -92,22 +92,22 @@ class LaunchTest {
 ### Task 2: One server for the simulator and the bridge
 
 **Files:**
-- Create: `apps/wire_server/{wire_server.h,wire_server.cpp,simulated_pipe.h,simulated_pipe.cpp,colt_simulator_main.cpp,openport_bridge_main.cpp,BUILD.bazel}`
+- Create: `apps/wire_server/{loopback.h,loopback.cpp,simulated_pipe.h,simulated_pipe.cpp,options.h,colt_simulator.cpp,BUILD.bazel}`, `apps/wire_server/bridge/{openport_bridge.cpp,BUILD.bazel}`
 - Modify: `src/core_api/testing/BUILD.bazel` (visibility), `bazel/layers/BUILD.bazel`
-- Test: `apps/wire_server/wire_server_test.cpp`
+- Test: `apps/wire_server/{loopback_test.cpp,simulated_pipe_test.cpp}`
 
 **Interfaces:**
 - Consumes: `fastecu::IBytePipe`, `core_api_testing::SimulatedColt`, `QtSerialBytePipe::Open`.
 - Produces:
   - `class LoopbackListener { static Result<LoopbackListener> Open(std::uint16_t port); std::uint16_t Port() const; }`, port 0 picks a free one.
-  - `Status ServeOne(LoopbackListener&, IBytePipe&)`: accepts one client, copies both ways until either side closes, on the calling thread. The pipe is read with a 2 ms timeout so a client's request is not held up.
-  - `colt-simulator --port N [--capacity-kib 384|512] [--delay-ms N] [--disconnect-after N]`: prints `listening on 127.0.0.1:<port>`; each client gets a fresh simulator. `--disconnect-after` counts ECU requests.
-  - `openport-bridge --device <port> --listen N`: a client at a time; opens the device per client.
+  - `Result<Socket> LoopbackListener::Accept()` and `Status Relay(Socket client, IBytePipe&)`: copies both ways until either side closes, on the calling thread. The pipe is read with a 2 ms timeout so a client's request is not held up.
+  - `colt_simulator --port N [--delay-ms N] [--disconnect-after N]`: prints `listening on 127.0.0.1:<port>`; each client gets a fresh simulator. `--disconnect-after` counts ECU requests.
+  - `openport_bridge --device <port> --listen N`: a client at a time; opens the device per client.
   - Synthetic ROM: byte at address `a` is `(a * 31 + (a >> 8)) & 0xFF`, 512 KiB.
 
 - [ ] **Step 1: Write the failing tests** `CopiesBytesBothWays`, `ClosesTheClientWhenThePipeDisconnects`, `ReturnsWhenTheClientLeaves`, `AcceptsASecondClientAfterTheFirst`, and `ListensOnLoopbackOnly` (`getsockname` gives `127.0.0.1`), using a real socket and `ScriptedBytePipe`.
 - [ ] **Step 2: Run** `bazel test //apps/wire_server/...`. Expected: build failure, then each test fails for its own reason against a stub.
-- [ ] **Step 3: Implement** with POSIX sockets; targets are incompatible with Windows. Only `openport_bridge_main.cpp` may include Qt.
+- [ ] **Step 3: Implement** with POSIX sockets; targets are incompatible with Windows. Only `openport_bridge.cpp` may include Qt.
 - [ ] **Step 4: Run** the tests again. Expected: PASS, also with `--config=asan` for the Qt-free targets.
 - [ ] **Step 5: Commit** `feat(tools): serve a simulated Colt or an OpenPort over loopback`
 
@@ -121,7 +121,7 @@ class LaunchTest {
 - Test: `app/src/test/…/core/NativeReadTest.kt`, `app/src/test/…/adapter/TcpPipeTest.kt`
 
 **Interfaces:**
-- Consumes: `colt-simulator` from Task 2.
+- Consumes: `colt_simulator` from Task 2.
 - Produces:
 
 ```kotlin

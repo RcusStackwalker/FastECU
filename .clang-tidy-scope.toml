@@ -19,7 +19,10 @@ prefixes = [
 
 [linux_covered]
 prefixes = [
+  # Manual, because it needs a JDK's jni.h: the pr workflow names it.
+  "apps/android/jni",
   "apps/bench",
+  "apps/wire_server",
   "src/platform/desktop/common/connection/testing",
   "src/platform/desktop/common/ports/serial_pipe",
   "src/ui/desktop/widgets",
