@@ -19,8 +19,21 @@ not exercise the phone's USB code, so it does not replace any row of the next ta
 
 | Run | Expected | Result |
 | --- | --- | --- |
-| Write the test image | "The ROM was written."; the desktop read is identical to the image | Not run |
-| Write the stock ROM | "The ROM was written."; the desktop read has the stock ROM's SHA-256 | Not run |
+| Write the test image | "The ROM was written."; the desktop read is identical to the image | **Passed 2026-12-28** |
+| Write the stock ROM | "The ROM was written."; the desktop read has the stock ROM's SHA-256 | **Passed 2026-12-28** |
+
+The runs used app commit `6709b204`, an Android 17 (API 37) arm64 emulator on macOS and
+the spare 47110032 ECU. Each write took just under 2 minutes; the desktop tool needs 46
+seconds for the same write.
+
+- Test image: stock with `ANDROID-TEST` in both areas and the checksum already right,
+  SHA-256 `e5d37b68c8347684ee2c11dddf0de4b65dd4b8ed68fb6203132fd2b2b7285ff8`. The full
+  read had the same SHA-256. It ran before the reset; after the reset, a short read
+  found the changed bytes.
+- Stock: the full read after the reset had SHA-256
+  `c52e83d190528fc1bf63fb569d7b51b8b363688c5a708f10fb25f4432eff315b`.
+- An ECU reset (`11 01`) replaced the power cycle. Not checked: a power cycle, whether
+  the ROM ran, supply voltage.
 
 ## Phone with a USB-C OTG adapter
 

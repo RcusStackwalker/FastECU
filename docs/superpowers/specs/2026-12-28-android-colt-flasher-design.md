@@ -240,7 +240,7 @@ listens on the loopback address only and is a development tool, not a feature.
    **Passed 2026-12-28**; evidence is in the Colt bench checklist.
 2. C header, implementation and boundary tests on desktop.
    **Implemented 2026-12-28** in `src/core_api`. Its read ran on hardware through
-   the Android app the same day; its write has not.
+   the Android app the same day, and so did its write.
 3. Android app with read only. Gate: 512 KiB read of the spare 47110032 ECU
    matches a desktop read.
    **Implemented 2026-12-28.** That read matched on a phone over USB and in an
@@ -249,7 +249,8 @@ listens on the loopback address only and is a development tool, not a feature.
    still missing, among them the release build.
 4. Android write. Gate: a write to the spare ECU, confirmed by a separate
    desktop read, plus a recovery write after unplugging the adapter mid-write.
-   **Implemented 2026-12-28; the gate is open.** The
+   **Implemented 2026-12-28; the gate is open.** Two writes through the
+   emulator and bridge matched desktop reads; no phone has written yet. The
    [write checklist](../../checklists/android-colt-write-checklist.md) lists the
    runs.
 
