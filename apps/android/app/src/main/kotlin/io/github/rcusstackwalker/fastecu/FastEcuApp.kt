@@ -2,6 +2,7 @@ package io.github.rcusstackwalker.fastecu
 
 import android.app.Application
 import io.github.rcusstackwalker.fastecu.adapter.AdapterSource
+import io.github.rcusstackwalker.fastecu.adapter.UsbAdapterSource
 import io.github.rcusstackwalker.fastecu.adapter.debugAdapters
 import io.github.rcusstackwalker.fastecu.core.NativeFlashCore
 import io.github.rcusstackwalker.fastecu.run.LastRead
@@ -18,5 +19,5 @@ class FastEcuApp : Application() {
         RunController(NativeFlashCore(), LastRead(noBackupFilesDir), Executors.newSingleThreadExecutor())
     }
     val saver by lazy { RomSaver(controller, contentResolver, CoroutineScope(SupervisorJob() + Dispatchers.IO)) }
-    val adapters: List<AdapterSource> by lazy { debugAdapters() }
+    val adapters: List<AdapterSource> by lazy { listOf(UsbAdapterSource(this)) + debugAdapters() }
 }

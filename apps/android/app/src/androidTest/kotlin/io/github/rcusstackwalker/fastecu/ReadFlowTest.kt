@@ -5,6 +5,7 @@ import android.app.Instrumentation.ActivityResult
 import android.app.NotificationManager
 import android.content.Intent
 import android.net.Uri
+import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
@@ -77,6 +78,7 @@ class ReadFlowTest {
     }
 
     private fun startReading(port: Int) {
+        press("Debug: over TCP")
         screen.onNodeWithTag("address").performTextReplacement("127.0.0.1:$port")
         press("Read ROM")
         waitForText("Turn the ignition on")
@@ -92,6 +94,13 @@ class ReadFlowTest {
     private fun answerPicker(resultCode: Int, uri: Uri?) =
         Intents.intending(hasAction(Intent.ACTION_CREATE_DOCUMENT))
             .respondWith(ActivityResult(resultCode, Intent().setData(uri)))
+
+    @Test
+    fun withoutAnOpenPortReadingIsNotOffered() {
+        press("OpenPort 2.0")
+        waitForText("Not connected")
+        screen.onNodeWithText("Read ROM").assertIsNotEnabled()
+    }
 
     @Test
     fun savesTheRomThatWasRead() {

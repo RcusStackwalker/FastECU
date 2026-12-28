@@ -4,9 +4,9 @@
 
     <string name="title">Read a Colt ROM</string>
     <string name="adapter">Adapter</string>
-    <string name="no_adapter">No adapter. Connect an OpenPort 2.0.</string>
     <string name="adapter_ready">Ready</string>
-    <string name="adapter_missing">Not connected</string>
+    <string name="adapter_absent">Not connected</string>
+    <string name="adapter_needs_access">Connected. Android needs your permission to use it.</string>
     <string name="allow_access">Allow access</string>
     <string name="address">Address</string>
     <string name="rom_size">ROM size</string>

@@ -6,7 +6,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 /** An adapter behind `apps/wire_server`, reached through `adb reverse`. */
 private class TcpAdapter : AdapterSource {
     override val label = "Debug: over TCP"
-    override val ready = MutableStateFlow(true)
+    override val state = MutableStateFlow(AdapterState.READY)
     override val address = MutableStateFlow("127.0.0.1:29100")
 
     override fun requestAccess() = Unit

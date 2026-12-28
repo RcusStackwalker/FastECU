@@ -34,6 +34,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import io.github.rcusstackwalker.fastecu.R
 import io.github.rcusstackwalker.fastecu.adapter.AdapterSource
+import io.github.rcusstackwalker.fastecu.adapter.AdapterState
 import io.github.rcusstackwalker.fastecu.core.ColtRom
 import io.github.rcusstackwalker.fastecu.run.RunState
 
@@ -73,24 +74,20 @@ private fun Setup(adapters: List<AdapterSource>, read: (ColtRom, Int) -> Unit) {
     var rom by rememberSaveable { mutableStateOf(ColtRom.KIB_512) }
 
     Text(stringResource(R.string.adapter), style = MaterialTheme.typography.titleMedium)
-    if (adapters.isEmpty()) {
-        Text(stringResource(R.string.no_adapter))
-        return
-    }
     adapters.forEachIndexed { index, source ->
-        val ready by source.ready.collectAsState()
+        val state by source.state.collectAsState()
         Choice(index == adapter, { adapter = index }) {
             Column {
                 Text(source.label)
                 Text(
-                    stringResource(if (ready) R.string.adapter_ready else R.string.adapter_missing),
+                    stringResource(adapterText(state)),
                     style = MaterialTheme.typography.bodySmall,
                 )
             }
         }
     }
     val chosen = adapters[adapter]
-    val ready by chosen.ready.collectAsState()
+    val state by chosen.state.collectAsState()
     chosen.address?.let { address ->
         val text by address.collectAsState()
         OutlinedTextField(
@@ -101,7 +98,7 @@ private fun Setup(adapters: List<AdapterSource>, read: (ColtRom, Int) -> Unit) {
             singleLine = true,
         )
     }
-    if (!ready) {
+    if (state == AdapterState.NEEDS_ACCESS) {
         OutlinedButton(chosen::requestAccess) { Text(stringResource(R.string.allow_access)) }
     }
 
@@ -109,7 +106,7 @@ private fun Setup(adapters: List<AdapterSource>, read: (ColtRom, Int) -> Unit) {
     ColtRom.entries.forEach {
         Choice(it == rom, { rom = it }) { Text(stringResource(R.string.kib, it.sizeKib)) }
     }
-    Button({ read(rom, adapter) }, enabled = ready) { Text(stringResource(R.string.read_rom)) }
+    Button({ read(rom, adapter) }, enabled = state == AdapterState.READY) { Text(stringResource(R.string.read_rom)) }
 }
 
 @Composable
