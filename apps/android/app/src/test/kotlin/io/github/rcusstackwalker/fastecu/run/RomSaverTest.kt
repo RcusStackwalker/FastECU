@@ -61,10 +61,10 @@ class RomSaverTest {
         }
     }
     private val lastRead by lazy { LastRead(folder.root) }
-    private val controller by lazy { RunController(core, lastRead) { it.run() } }
+    private val controller by lazy { RunController(core, lastRead, PendingWrite(folder.root)) { it.run() } }
     private val saver by lazy { RomSaver(controller, CoroutineScope(Dispatchers.Unconfined)) }
 
-    private fun readRom() = controller.start(ColtRom.KIB_384) { NoPipe }
+    private fun readRom() = controller.start(Job.Read(ColtRom.KIB_384)) { NoPipe }
 
     private fun saveState() = (controller.state.value as RunState.ReadDone).save
 

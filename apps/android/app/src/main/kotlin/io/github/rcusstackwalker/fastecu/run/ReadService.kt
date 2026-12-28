@@ -47,12 +47,12 @@ class ReadService : Service() {
         } catch (e: SecurityException) {
             // Android allows this service only while the app may use an adapter, so
             // the adapter was unplugged as the operator pressed the button.
-            rom?.let { controller.start(it) { throw IOException("the adapter is gone", e) } }
+            rom?.let { controller.start(Job.Read(it)) { throw IOException("the adapter is gone", e) } }
             stopSelf()
             return START_NOT_STICKY
         }
         val adapter = (application as FastEcuApp).adapters.getOrNull(intent?.getIntExtra(EXTRA_ADAPTER, -1) ?: -1)
-        if (rom != null && adapter != null && controller.start(rom, adapter::open)) {
+        if (rom != null && adapter != null && controller.start(Job.Read(rom), adapter::open)) {
             wakeLock.acquire(LONGEST_READ_MS)
             scope.launch { controller.state.collect(::show) }
         } else if (!isActive(controller.state.value)) {

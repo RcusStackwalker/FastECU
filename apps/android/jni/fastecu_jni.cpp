@@ -3,14 +3,14 @@
 #include <algorithm>
 #include <cstddef>
 #include <cstdint>
-#include <memory>
 #include <new>
+#include <vector>
 
 #include "src/core_api/fastecu_core.h"
 
 // Converts types between Kotlin and fastecu_core.h, and nothing else.
 //
-// Nothing here throws C++ exceptions: they must not reach the JVM. A Java
+// No C++ exception may leave this file: the JVM cannot handle them. A Java
 // exception stays pending while C++ code runs on, and most JNI calls are then
 // forbidden. Each callback therefore takes the exception away at once and stops
 // the run; Run() throws it again when the core has returned.
@@ -303,8 +303,12 @@ extern "C" JNIEXPORT jint JNICALL Java_io_github_rcusstackwalker_fastecu_core_Na
     // A copy, so that the JVM can move the array during the run. One byte more,
     // because an empty ROM must not look like a read.
     const jsize size = env->GetArrayLength(rom);
-    const std::unique_ptr<std::uint8_t[]> copy(new (std::nothrow) std::uint8_t[static_cast<std::size_t>(size) + 1]);
-    if (copy == nullptr)
+    std::vector<std::uint8_t> copy;
+    try
+    {
+        copy.resize(static_cast<std::size_t>(size) + 1);
+    }
+    catch (const std::bad_alloc&)
     {
         const LocalRef type(env, env->FindClass("java/lang/OutOfMemoryError"));
         if (type.Get() != nullptr)
@@ -313,8 +317,8 @@ extern "C" JNIEXPORT jint JNICALL Java_io_github_rcusstackwalker_fastecu_core_Na
         }
         return FE_OUTCOME_FAILED;
     }
-    env->GetByteArrayRegion(rom, 0, size, reinterpret_cast<jbyte *>(copy.get()));
-    return Run(env, *FromHandle(handle), protocol_id, copy.get(), size);
+    env->GetByteArrayRegion(rom, 0, size, reinterpret_cast<jbyte *>(copy.data()));
+    return Run(env, *FromHandle(handle), protocol_id, copy.data(), size);
 }
 
 extern "C" JNIEXPORT void JNICALL Java_io_github_rcusstackwalker_fastecu_core_NativeCore_cancel(JNIEnv *, jclass,

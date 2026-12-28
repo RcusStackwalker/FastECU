@@ -68,7 +68,8 @@ fun ReadScreen(state: RunState, adapters: List<AdapterSource>, actions: ReadActi
                 is RunState.ConfirmStart -> ConfirmStart(actions.answerStart)
                 is RunState.Running -> Running(state, actions.cancel)
                 is RunState.ReadDone -> ReadDone(state, actions)
-                RunState.Cancelled -> Ended(stringResource(R.string.read_cancelled), null, actions)
+                is RunState.ConfirmErase, is RunState.WriteDone, is RunState.NeedsWrite -> Unit
+                is RunState.Cancelled -> Ended(stringResource(R.string.read_cancelled), null, actions)
                 is RunState.Failed -> Ended(stringResource(failureText(state.error)), state.detail, actions)
             }
         }

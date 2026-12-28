@@ -147,7 +147,7 @@ class ReadFlowTest {
         waitForProgress()
         press("Cancel")
         waitForText("cancelled")
-        assertEquals(RunState.Cancelled, controller.state.value)
+        assertTrue(controller.state.value is RunState.Cancelled)
     }
 
     @Test

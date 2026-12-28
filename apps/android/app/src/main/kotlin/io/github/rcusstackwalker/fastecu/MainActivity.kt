@@ -41,7 +41,7 @@ class MainActivity : ComponentActivity() {
         val actions =
             ReadActions(
                 read = ::read,
-                answerStart = app.controller::answerStart,
+                answerStart = app.controller::answer,
                 cancel = app.controller::cancel,
                 save = ::save,
                 shareLog = ::shareLog,
