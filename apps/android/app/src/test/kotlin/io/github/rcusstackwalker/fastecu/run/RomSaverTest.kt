@@ -116,10 +116,10 @@ class RomSaverTest {
     @Test
     fun aLateSaveDoesNotTouchTheNextRom() {
         for (complete in listOf(true, false)) {
-            controller.dismiss()
+            controller.dismiss(controller.state.value)
             readRom()
             val readAnother = {
-                controller.dismiss()
+                controller.dismiss(controller.state.value)
                 readRom()
                 Unit
             }

@@ -56,7 +56,7 @@ abstract class AppTest {
                 else -> true
             }
         }
-        while (controller.state.value != RunState.Idle) controller.dismiss()
+        while (controller.state.value != RunState.Idle) controller.dismiss(controller.state.value)
     }
 
     protected fun shows(text: String) =

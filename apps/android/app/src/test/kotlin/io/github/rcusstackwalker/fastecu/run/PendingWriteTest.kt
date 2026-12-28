@@ -6,6 +6,7 @@ import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertThrows
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
@@ -49,10 +50,31 @@ class PendingWriteTest {
     }
 
     @Test
-    fun aDamagedFileIsIgnored() {
+    fun beginningSyncsTheFolderAfterTheRename() {
+        var synced = false
+        val pending = PendingWrite(folder.root) {
+            assertEquals(folder.root.toPath(), it)
+            assertEquals(listOf("pending-write.bin"), folder.root.list()!!.toList())
+            synced = true
+        }
+        pending.prepare(file("new", 1))
+        pending.begin()
+        assertTrue(synced)
+    }
+
+    @Test
+    fun aFolderThatCannotBeSyncedDoesNotBegin() {
+        val pending = PendingWrite(folder.root) { throw IOException("no space") }
+        pending.prepare(file("new", 1))
+        assertThrows(IOException::class.java) { pending.begin() }
+    }
+
+    @Test
+    fun aDamagedFileStillCountsAsPending() {
         pending.prepare(file("old", 1))
         pending.begin()
         folder.root.listFiles()!!.single().writeBytes(byteArrayOf(0, 9, 1))
+        assertTrue(pending.exists())
         assertNull(pending.load())
     }
 }

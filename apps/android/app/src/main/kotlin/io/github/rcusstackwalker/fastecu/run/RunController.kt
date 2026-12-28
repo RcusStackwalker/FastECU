@@ -40,9 +40,8 @@ class RunController(
     val log: StateFlow<List<String>> = mutableLog.asStateFlow()
 
     init {
-        val pending = pendingWrite.load()
-        if (pending != null) {
-            mutableState.value = RunState.NeedsWrite(pending, null)
+        if (pendingWrite.exists()) {
+            mutableState.value = RunState.NeedsWrite(pendingWrite.load(), null)
         } else {
             showLastRead()
         }
@@ -50,13 +49,13 @@ class RunController(
 
     /**
      * False during a run, while a ROM waits to be saved or dismissed, and for a
-     * read while the ECU needs a write.
+     * read, or a ROM that is too small, while the ECU needs a write.
      */
     fun start(job: Job, openPipe: () -> BytePipe): Boolean =
         synchronized(lock) {
             val shown = state.value
             val unsaved = shown is RunState.ReadDone && shown.save != SaveState.SAVED
-            if (active || unsaved || (shown is RunState.NeedsWrite && job is Job.Read)) {
+            if (active || unsaved || (shown is RunState.NeedsWrite && !shown.allows(job))) {
                 return false
             }
             active = true
@@ -71,9 +70,12 @@ class RunController(
             true
         }
 
-    /** Answers the open question, if there is one. */
-    fun answer(accept: Boolean) {
-        synchronized(lock) { answer }?.complete(accept)
+    /**
+     * Answers [question], unless it is no longer the open one: a second tap must
+     * not accept an erase that the operator has not read about.
+     */
+    fun answer(question: RunState, accept: Boolean) {
+        synchronized(lock) { answer.takeIf { state.value === question } }?.complete(accept)
     }
 
     /** Declines an open question and stops the run, even after an erase: ask first. */
@@ -114,14 +116,14 @@ class RunController(
         }
 
     /**
-     * Leaves a result. Discards a ROM that is not saved, and the ROM of a write that
+     * Leaves [result], unless something else is shown by now. Discards a ROM that is not saved, and the ROM of a write that
      * the ECU needs, so ask first.
      */
-    fun dismiss() =
+    fun dismiss(result: RunState) =
         synchronized(lock) {
-            if (!active) {
+            if (!active && state.value === result) {
                 rom = null
-                when (state.value) {
+                when (result) {
                     is RunState.ReadDone -> lastRead.clear()
                     is RunState.NeedsWrite -> pendingWrite.clear()
                     else -> Unit
@@ -204,9 +206,12 @@ class RunController(
         }
         pendingWrite.abandon()
         // A retry may have stopped before its own erase: the older one still counts.
-        val needed = if (host.erased) job.file else pendingWrite.load()
         val state = unchanged(job, result)
-        return if (needed == null) state else RunState.NeedsWrite(needed, state as? RunState.Failed)
+        return when {
+            host.erased -> RunState.NeedsWrite(job.file, state as? RunState.Failed)
+            pendingWrite.exists() -> RunState.NeedsWrite(pendingWrite.load(), state as? RunState.Failed)
+            else -> state
+        }
     }
 
     private fun unchanged(job: Job, result: RunResult): RunState =

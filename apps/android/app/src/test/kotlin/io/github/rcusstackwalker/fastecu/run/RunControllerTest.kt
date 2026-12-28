@@ -115,7 +115,7 @@ class RunControllerTest {
     private fun startAndAccept() {
         assertTrue(start())
         await<RunState.ConfirmStart>()
-        controller.answer(true)
+        controller.answer(controller.state.value, true)
     }
 
     @Test
@@ -131,7 +131,7 @@ class RunControllerTest {
 
         assertTrue(start())
         assertEquals(readJob, await<RunState.ConfirmStart>().job)
-        controller.answer(true)
+        controller.answer(controller.state.value, true)
         assertEquals(RunState.Running(readJob, progress, cancelling = false, erased = false), await<RunState.Running> { it.progress != null })
         resume.countDown()
 
@@ -165,9 +165,9 @@ class RunControllerTest {
     fun decliningEndsTheRun() {
         start()
         await<RunState.ConfirmStart>()
-        controller.answer(false)
+        controller.answer(controller.state.value, false)
         await<RunState.Cancelled>()
-        controller.dismiss()
+        controller.dismiss(controller.state.value)
         assertEquals(RunState.Idle, controller.state.value)
     }
 
@@ -242,9 +242,9 @@ class RunControllerTest {
         start()
         await<RunState.ConfirmStart>()
         assertFalse(start())
-        controller.dismiss()
+        controller.dismiss(controller.state.value)
         assertTrue(controller.state.value is RunState.ConfirmStart)
-        controller.answer(false)
+        controller.answer(controller.state.value, false)
         await<RunState.Cancelled>()
         assertEquals(1, opened.get())
     }
@@ -321,7 +321,7 @@ class RunControllerTest {
         await<RunState.ReadDone>()
         assertFalse(start())
 
-        controller.dismiss()
+        controller.dismiss(controller.state.value)
         assertEquals(RunState.Idle, controller.state.value)
         assertNull(controller.rom())
         assertNull(lastRead.load())
@@ -336,7 +336,7 @@ class RunControllerTest {
         folder.newFile("missing") // a file where the folder should be
         controller.start(Job.Read(ColtRom.KIB_384), ::openPipe)
         runBlocking { withTimeout(5000) { controller.state.first { it is RunState.ConfirmStart } } }
-        controller.answer(true)
+        controller.answer(controller.state.value, true)
         runBlocking { withTimeout(5000) { controller.state.first { it is RunState.ReadDone } } }
         assertArrayEquals(FakeCore.ROM, controller.rom())
     }
@@ -367,13 +367,13 @@ class RunControllerTest {
     private fun writeUpToTheErase() {
         assertTrue(startWrite())
         await<RunState.ConfirmStart>()
-        controller.answer(true)
+        controller.answer(controller.state.value, true)
         await<RunState.ConfirmErase>()
     }
 
     private fun write() {
         writeUpToTheErase()
-        controller.answer(true)
+        controller.answer(controller.state.value, true)
     }
 
     private fun assertPending(expected: RomFile?) {
@@ -387,19 +387,19 @@ class RunControllerTest {
         core.body = erasing(corrected = "yes") { RunResult.Written }
         assertTrue(startWrite())
         assertEquals(Job.Write(file), await<RunState.ConfirmStart>().job)
-        controller.answer(true)
+        controller.answer(controller.state.value, true)
 
         val question = await<RunState.ConfirmErase>()
         assertSame(file, question.file)
         assertTrue(question.checksumCorrected)
         assertEquals("384", question.arguments["capacity_kib"])
         assertNull(pending.load())
-        controller.answer(true)
+        controller.answer(controller.state.value, true)
 
         assertSame(file, await<RunState.WriteDone>().file)
         assertSame(file.bytes, core.written)
         assertNull(pending.load())
-        controller.dismiss()
+        controller.dismiss(controller.state.value)
         assertEquals(RunState.Idle, controller.state.value)
     }
 
@@ -408,11 +408,11 @@ class RunControllerTest {
         core.body = erasing { RunResult.Written }
         startWrite()
         await<RunState.ConfirmStart>()
-        controller.answer(false)
+        controller.answer(controller.state.value, false)
         assertEquals(Job.Write(file), await<RunState.Cancelled>().job)
 
         writeUpToTheErase()
-        controller.answer(false)
+        controller.answer(controller.state.value, false)
         await<RunState.Cancelled>()
         assertEquals(emptyList<String>(), folder.root.list()!!.toList())
     }
@@ -455,7 +455,7 @@ class RunControllerTest {
         core.body = { RunResult.Failed(CoreError.INVALID_CONFIG, "no Colt ROM") }
         startWrite()
         await<RunState.ConfirmStart>()
-        controller.answer(true)
+        controller.answer(controller.state.value, true)
         assertEquals(RunState.Failed(Job.Write(file), CoreError.INVALID_CONFIG, "no Colt ROM"), await<RunState.Failed>())
         assertPending(null)
     }
@@ -469,8 +469,8 @@ class RunControllerTest {
         val other = RomFile.of("other.bin", ByteArray(384 * 1024))!!
         assertTrue(startWrite(other))
         await<RunState.ConfirmStart>()
-        controller.answer(false)
-        assertEquals("new.bin", await<RunState.NeedsWrite>().file.name)
+        controller.answer(controller.state.value, false)
+        assertEquals("new.bin", await<RunState.NeedsWrite>().file?.name)
         assertPending(file)
     }
 
@@ -481,11 +481,11 @@ class RunControllerTest {
         pending.begin()
 
         val shown = controller.state.value as RunState.NeedsWrite
-        assertEquals("new.bin", shown.file.name)
-        assertArrayEquals(file.bytes, shown.file.bytes)
+        assertEquals("new.bin", shown.file?.name)
+        assertArrayEquals(file.bytes, shown.file?.bytes)
         assertNull(shown.reason)
 
-        controller.dismiss()
+        controller.dismiss(controller.state.value)
         assertTrue(controller.state.value is RunState.ReadDone)
         assertPending(null)
     }
@@ -498,7 +498,7 @@ class RunControllerTest {
         core.body = erasing { RunResult.Written }
         write()
         await<RunState.WriteDone>()
-        controller.dismiss()
+        controller.dismiss(controller.state.value)
         assertTrue(controller.state.value is RunState.ReadDone)
         assertArrayEquals(FakeCore.ROM, controller.rom())
     }
@@ -541,7 +541,7 @@ class RunControllerTest {
         }
         writeUpToTheErase()
         folder.root.listFiles()!!.forEach { it.delete() }
-        controller.answer(true)
+        controller.answer(controller.state.value, true)
         assertEquals(CoreError.INTERNAL, await<RunState.Failed>().error)
         assertFalse(erased)
     }
@@ -551,11 +551,11 @@ class RunControllerTest {
         core.body = erasing { core.waitForCancel() }
         repeat(20) {
             writeUpToTheErase()
-            controller.answer(true)
+            controller.answer(controller.state.value, true)
             controller.cancel()
             val end = await<RunState> { it is RunState.Cancelled || it is RunState.NeedsWrite }
             assertEquals(end is RunState.NeedsWrite, pending.load() != null)
-            controller.dismiss()
+            controller.dismiss(controller.state.value)
         }
     }
 
@@ -588,5 +588,66 @@ class RunControllerTest {
         writeUpToTheErase()
         controller.cancelUnlessErased()
         await<RunState.Cancelled>()
+    }
+
+    @Test
+    fun aSecondTapDoesNotAcceptTheErase() {
+        core.body = erasing { RunResult.Written }
+        startWrite()
+        val first = await<RunState.ConfirmStart>()
+        controller.answer(first, true)
+        val erase = await<RunState.ConfirmErase>()
+        controller.answer(first, true)
+        controller.answer(first, false)
+        Thread.sleep(50)
+        assertSame(erase, controller.state.value)
+        assertNull(pending.load())
+        controller.answer(erase, false)
+        await<RunState.Cancelled>()
+    }
+
+    @Test
+    fun aSecondCloseDoesNotDiscardAnUnsavedRead() {
+        lastRead.store(FakeCore.ROM)
+        pending.prepare(file)
+        pending.begin()
+        core.body = erasing { RunResult.Written }
+        write()
+        val done = await<RunState.WriteDone>()
+        controller.dismiss(done)
+        controller.dismiss(done)
+        assertTrue(controller.state.value is RunState.ReadDone)
+        assertArrayEquals(FakeCore.ROM, lastRead.load())
+    }
+
+    @Test
+    fun aSmallerRomCannotFinishALargerWrite() {
+        val large = RomFile.of("large.bin", ByteArray(512 * 1024))!!
+        pending.prepare(large)
+        pending.begin()
+        assertFalse(startWrite(file))
+        assertPending(large)
+        assertTrue(startWrite(large))
+        await<RunState.ConfirmStart>()
+        controller.cancel()
+        await<RunState.NeedsWrite>()
+    }
+
+    @Test
+    fun aDamagedUnfinishedWriteStillNeedsAWrite() {
+        pending.prepare(file)
+        pending.begin()
+        folder.root.listFiles()!!.single().writeBytes(byteArrayOf(0, 9, 1))
+        assertNull((controller.state.value as RunState.NeedsWrite).file)
+
+        core.body = erasing { RunResult.Written }
+        startWrite()
+        await<RunState.ConfirmStart>()
+        controller.answer(controller.state.value, false)
+        assertNull(await<RunState.NeedsWrite>().file)
+
+        write()
+        await<RunState.WriteDone>()
+        assertFalse(pending.exists())
     }
 }

@@ -31,6 +31,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -48,16 +49,19 @@ import io.github.rcusstackwalker.fastecu.run.PickedFile
 import io.github.rcusstackwalker.fastecu.run.RomFile
 import io.github.rcusstackwalker.fastecu.run.RunState
 import io.github.rcusstackwalker.fastecu.run.SaveState
+import kotlinx.coroutines.delay
 
 /** What the screen can ask for. An adapter is an index into the list the screen gets. */
 class RunActions(
     val start: (Job, adapter: Int) -> Unit,
     val open: (Uri) -> Unit,
-    val answer: (Boolean) -> Unit,
+    val refuse: () -> Unit,
+    val answer: (question: RunState, accept: Boolean) -> Unit,
     val cancel: () -> Unit,
+    val stop: () -> Unit,
     val save: () -> Unit,
     val shareLog: () -> Unit,
-    val close: () -> Unit,
+    val close: (RunState) -> Unit,
 )
 
 @Composable
@@ -71,7 +75,12 @@ fun RunScreen(state: RunState, picked: PickedFile, adapters: List<AdapterSource>
     // when this runs.
     LaunchedEffect(picked) {
         if (picked is PickedFile.Ready) {
-            actions.start(Job.Write(picked.file), adapter.intValue)
+            val job = Job.Write(picked.file)
+            if (state is RunState.NeedsWrite && !state.allows(job)) {
+                actions.refuse()
+            } else {
+                actions.start(job, adapter.intValue)
+            }
         }
     }
 
@@ -90,31 +99,36 @@ fun RunScreen(state: RunState, picked: PickedFile, adapters: List<AdapterSource>
                     }
                     PickRom(R.string.write_rom, picked, ready) { pickFile.launch(ANY_FILE) }
                 }
-                is RunState.ConfirmStart -> ConfirmStart(state.job, actions.answer)
-                is RunState.ConfirmErase -> ConfirmErase(state, actions.answer)
-                is RunState.Running -> Running(state, actions.cancel)
+                is RunState.ConfirmStart -> ConfirmStart(state.job) { actions.answer(state, it) }
+                is RunState.ConfirmErase -> ConfirmErase(state) { actions.answer(state, it) }
+                is RunState.Running -> Running(state, actions)
                 is RunState.ReadDone -> ReadDone(state, actions)
-                is RunState.WriteDone -> Ended(stringResource(R.string.write_done), null, actions)
+                is RunState.WriteDone -> Ended(state, stringResource(R.string.write_done), null, actions)
                 is RunState.Cancelled -> {
                     val text = if (state.job is Job.Write) R.string.write_cancelled else R.string.read_cancelled
-                    Ended(stringResource(text), null, actions)
+                    Ended(state, stringResource(text), null, actions)
                 }
-                is RunState.Failed -> Ended(stringResource(failureText(state)), state.detail, actions)
+                is RunState.Failed -> Ended(state, stringResource(failureText(state)), state.detail, actions)
                 is RunState.NeedsWrite -> {
                     NeedsWrite(state)
                     val ready = chooseAdapter(adapters, adapter)
-                    Button({ actions.start(Job.Write(state.file), adapter.intValue) }, enabled = ready) {
-                        Text(stringResource(R.string.write_again))
+                    state.file?.let { file ->
+                        Button({ actions.start(Job.Write(file), adapter.intValue) }, enabled = ready) {
+                            Text(stringResource(R.string.write_again))
+                        }
                     }
                     PickRom(R.string.write_another, picked, ready) { pickFile.launch(ANY_FILE) }
                     OutlinedButton(actions.shareLog) { Text(stringResource(R.string.share_log)) }
-                    AskThen(R.string.close, R.string.close_question, R.string.go_back, R.string.close_anyway, actions.close)
+                    AskThen(R.string.close, R.string.close_question, R.string.go_back, R.string.close_anyway) {
+                        actions.close(state)
+                    }
                 }
             }
         }
     }
 }
 
+private const val ERASE_BUTTON_DELAY_MS = 700L
 private val ANY_FILE = arrayOf("*/*")
 
 /** True when the chosen adapter can be used. */
@@ -167,6 +181,7 @@ private fun PickRom(@StringRes label: Int, picked: PickedFile, ready: Boolean, p
         PickedFile.None, is PickedFile.Ready -> Unit
         PickedFile.Opening -> Text(stringResource(R.string.opening_file))
         PickedFile.WrongSize -> Text(stringResource(R.string.wrong_size), color = MaterialTheme.colorScheme.error)
+        PickedFile.TooSmall -> Text(stringResource(R.string.too_small), color = MaterialTheme.colorScheme.error)
         PickedFile.Unreadable -> Text(stringResource(R.string.unreadable), color = MaterialTheme.colorScheme.error)
     }
 }
@@ -202,9 +217,15 @@ private fun ConfirmStart(job: Job, answer: (Boolean) -> Unit) {
 @Composable
 private fun ConfirmErase(question: RunState.ConfirmErase, answer: (Boolean) -> Unit) {
     val arguments = question.arguments
+    // The previous dialog may have had its button in the same place.
+    var ready by remember { mutableStateOf(false) }
+    LaunchedEffect(question) {
+        delay(ERASE_BUTTON_DELAY_MS)
+        ready = true
+    }
     AlertDialog(
         onDismissRequest = {}, // only the buttons answer this
-        confirmButton = { Button({ answer(true) }) { Text(stringResource(R.string.erase_and_write)) } },
+        confirmButton = { Button({ answer(true) }, enabled = ready) { Text(stringResource(R.string.erase_and_write)) } },
         dismissButton = { TextButton({ answer(false) }) { Text(stringResource(R.string.cancel)) } },
         title = { Text(stringResource(R.string.erase_title)) },
         text = {
@@ -233,7 +254,7 @@ private fun FileDetails(file: RomFile) {
 }
 
 @Composable
-private fun Running(state: RunState.Running, cancel: () -> Unit) {
+private fun Running(state: RunState.Running, actions: RunActions) {
     val progress = state.progress
     if (progress == null) {
         Text(stringResource(R.string.connecting))
@@ -245,9 +266,9 @@ private fun Running(state: RunState.Running, cancel: () -> Unit) {
     if (state.cancelling) {
         OutlinedButton({}, enabled = false) { Text(stringResource(R.string.cancelling)) }
     } else if (state.erased) {
-        AskThen(R.string.cancel, R.string.stop_question, R.string.keep_writing, R.string.stop, cancel)
+        AskThen(R.string.cancel, R.string.stop_question, R.string.keep_writing, R.string.stop, actions.stop)
     } else {
-        OutlinedButton(cancel) { Text(stringResource(R.string.cancel)) }
+        OutlinedButton(actions.cancel) { Text(stringResource(R.string.cancel)) }
     }
 }
 
@@ -255,7 +276,11 @@ private fun Running(state: RunState.Running, cancel: () -> Unit) {
 private fun NeedsWrite(state: RunState.NeedsWrite) {
     Text(stringResource(R.string.needs_write), color = MaterialTheme.colorScheme.error)
     state.reason?.let { Text(it.detail, style = MaterialTheme.typography.bodySmall) }
-    FileDetails(state.file)
+    if (state.file == null) {
+        Text(stringResource(R.string.rom_lost))
+    } else {
+        FileDetails(state.file)
+    }
 }
 
 /** A button that asks [question] before it acts. */
@@ -303,18 +328,18 @@ private fun ReadDone(state: RunState.ReadDone, actions: RunActions) {
     }
     OutlinedButton(actions.shareLog) { Text(stringResource(R.string.share_log)) }
     if (state.save == SaveState.SAVED) {
-        OutlinedButton(actions.close) { Text(stringResource(R.string.close)) }
+        OutlinedButton({ actions.close(state) }) { Text(stringResource(R.string.close)) }
     } else {
-        AskThen(R.string.close, R.string.discard_question, R.string.keep, R.string.discard, actions.close)
+        AskThen(R.string.close, R.string.discard_question, R.string.keep, R.string.discard) { actions.close(state) }
     }
 }
 
 @Composable
-private fun Ended(text: String, detail: String?, actions: RunActions) {
+private fun Ended(state: RunState, text: String, detail: String?, actions: RunActions) {
     Text(text)
     if (!detail.isNullOrEmpty()) {
         Text(detail, style = MaterialTheme.typography.bodySmall)
     }
     OutlinedButton(actions.shareLog) { Text(stringResource(R.string.share_log)) }
-    OutlinedButton(actions.close) { Text(stringResource(R.string.close)) }
+    OutlinedButton({ actions.close(state) }) { Text(stringResource(R.string.close)) }
 }

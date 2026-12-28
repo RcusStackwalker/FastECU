@@ -36,6 +36,9 @@ sealed interface PickedFile {
 
     data object WrongSize : PickedFile
 
+    /** A smaller ROM than the unfinished write needs. */
+    data object TooSmall : PickedFile
+
     data object Unreadable : PickedFile
 }
 
@@ -52,6 +55,10 @@ class RomOpener(private val scope: CoroutineScope) {
     /** The picked file, or the message about it, was dealt with. */
     fun done() {
         mutablePicked.value = PickedFile.None
+    }
+
+    fun refuse() {
+        mutablePicked.value = PickedFile.TooSmall
     }
 
     private fun read(source: RomSource): PickedFile =

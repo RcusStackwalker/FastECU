@@ -43,8 +43,12 @@ sealed interface RunState {
     data class Failed(val job: Job, val error: Int, val detail: String) : RunState
 
     /**
-     * An erased ECU, and the ROM to write to it. [reason] is null when the write was
-     * cancelled or the app was ended.
+     * An ECU that may be erased, and the ROM to write to it. [file] is null when
+     * the app's copy is damaged, [reason] when the write was cancelled or the app
+     * was ended.
      */
-    data class NeedsWrite(val file: RomFile, val reason: Failed?) : RunState
+    data class NeedsWrite(val file: RomFile?, val reason: Failed?) : RunState {
+        /** A smaller ROM would leave the end of the flash erased, and nothing would report it. */
+        fun allows(job: Job) = job is Job.Write && job.file.bytes.size >= (file?.bytes?.size ?: 0)
+    }
 }

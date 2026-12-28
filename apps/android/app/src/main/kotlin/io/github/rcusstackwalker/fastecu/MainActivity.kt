@@ -44,8 +44,10 @@ class MainActivity : ComponentActivity() {
             RunActions(
                 start = ::start,
                 open = { app.opener.open(DocumentSource(contentResolver, it)) },
+                refuse = app.opener::refuse,
                 answer = app.controller::answer,
-                cancel = app.controller::cancel,
+                cancel = app.controller::cancelUnlessErased,
+                stop = app.controller::cancel,
                 save = ::save,
                 shareLog = ::shareLog,
                 close = app.controller::dismiss,

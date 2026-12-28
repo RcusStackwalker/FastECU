@@ -249,6 +249,9 @@ listens on the loopback address only and is a development tool, not a feature.
    still missing, among them the release build.
 4. Android write. Gate: a write to the spare ECU, confirmed by a separate
    desktop read, plus a recovery write after unplugging the adapter mid-write.
+   **Implemented 2026-12-28; the gate is open.** The
+   [write checklist](../../checklists/android-colt-write-checklist.md) lists the
+   runs.
 
 Follow the
 [Colt bench checklist](../../checklists/colt_czt_47110032_can_bench_checklist.md)

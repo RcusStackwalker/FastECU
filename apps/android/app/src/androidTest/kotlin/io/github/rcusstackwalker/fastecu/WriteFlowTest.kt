@@ -4,6 +4,8 @@ import android.app.Activity
 import android.app.NotificationManager
 import android.content.Intent
 import android.net.Uri
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isEnabled
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import io.github.rcusstackwalker.fastecu.core.NativeFlashCore
@@ -33,10 +35,10 @@ class WriteFlowTest : AppTest() {
     private val file = File(context.cacheDir, "new.bin")
     private val rom = TestRom.edited(512)
 
-    private fun pick(bytes: ByteArray) {
+    private fun pick(bytes: ByteArray, button: String = "Write ROM…") {
         file.writeBytes(bytes)
         answerPicker(Intent.ACTION_OPEN_DOCUMENT, Activity.RESULT_OK, Uri.fromFile(file))
-        press("Write ROM…")
+        press(button)
     }
 
     private fun startWriting(port: Int) {
@@ -47,14 +49,22 @@ class WriteFlowTest : AppTest() {
 
     private fun confirm() {
         answer("Use only a bench or spare ECU", "Continue")
-        answer(ERASE, "Erase and write")
+        acceptErase()
+    }
+
+    /** The button works only after a moment, so that nobody presses it unread. */
+    private fun acceptErase() {
+        waitForText(ERASE)
+        val button = hasText("Erase and write") and isEnabled()
+        screen.waitUntil(SCREEN_TIMEOUT_MS) { screen.onAllNodes(button).fetchSemanticsNodes().isNotEmpty() }
+        screen.onNode(button).performClick()
     }
 
     /** Reads the simulated ECU through the app. */
     private fun flash(port: Int): ByteArray {
         startReading(port)
         waitForText("Read 512 KiB", READ_TIMEOUT_MS)
-        return controller.rom()!!.also { controller.dismiss() }
+        return controller.rom()!!.also { controller.dismiss(controller.state.value) }
     }
 
     private fun assertWritten(port: Int) {
@@ -72,7 +82,7 @@ class WriteFlowTest : AppTest() {
         assertTrue(shows("new.bin"))
         assertTrue(shows("Bytes 0x8000 to 0x80000 are erased"))
         assertTrue(shows("The checksum of this file was wrong"))
-        screen.onNodeWithText("Erase and write").performClick()
+        acceptErase()
         assertWritten(KEEPS)
     }
 
@@ -97,7 +107,7 @@ class WriteFlowTest : AppTest() {
         // What the next launch finds, should Android end the app now.
         val folder = context.noBackupFilesDir
         val restarted = RunController(NativeFlashCore(), LastRead(folder), PendingWrite(folder)) { it.run() }
-        assertArrayEquals(rom, (restarted.state.value as RunState.NeedsWrite).file.bytes)
+        assertArrayEquals(rom, (restarted.state.value as RunState.NeedsWrite).file?.bytes)
 
         press("Write again")
         confirm()
@@ -109,15 +119,20 @@ class WriteFlowTest : AppTest() {
         startWriting(SLOW)
         waitForProgress()
         press("Cancel")
-        answer("The ECU is erased.", "Keep writing")
+        answer("The ECU may already be erased.", "Keep writing")
         waitForProgress(more = 1)
 
         press("Cancel")
-        answer("The ECU is erased.", "Stop")
+        answer("The ECU may already be erased.", "Stop")
         waitForText(NEEDS_WRITE)
 
+        assertTrue(shows("The ECU may be erased"))
+        pick(ByteArray(384 * 1024), "Write another ROM…")
+        waitForText("This file is smaller than the ROM")
+        assertTrue(controller.state.value is RunState.NeedsWrite)
+
         press("Close")
-        answer("Close only if this ECU was already recovered", "Go back")
+        answer("Close only if this ECU works", "Go back")
         assertTrue(controller.state.value is RunState.NeedsWrite)
         press("Close")
         waitForText("Close only if")
