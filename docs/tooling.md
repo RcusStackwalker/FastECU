@@ -52,7 +52,7 @@ listen on this computer only, and `adb reverse` gives an emulator the same port:
 # A simulated OpenPort and Colt with a made-up ROM.
 bazel run //apps/wire_server:colt_simulator -- --port 29100
 
-# A real OpenPort. The app then talks to a real ECU: see docs/checklists/android-colt-read-checklist.md.
+# A real OpenPort. The app then talks to a real ECU: see docs/checklists/android-colt-{read,write}-checklist.md.
 bazel run //apps/wire_server/bridge:openport_bridge -- --device /dev/cu.usbmodemXXXX --port 29100
 ```
 

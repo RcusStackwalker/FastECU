@@ -6,40 +6,46 @@ import io.github.rcusstackwalker.fastecu.adapter.BytePipe
 class NativeFlashCore internal constructor(private val version: () -> Int) : FlashCore {
     constructor() : this(NativeCore::apiVersion)
 
-    override fun openRun(pipe: BytePipe, host: ReadHost): CoreRun {
+    override fun openRun(pipe: BytePipe, host: RunHost): CoreRun {
         val found = version()
         check(found == NativeCore.API_VERSION) { "core interface $found, expected ${NativeCore.API_VERSION}" }
         return NativeRun(pipe, host)
     }
 }
 
-private class NativeRun(private val pipe: BytePipe, private val host: ReadHost) : CoreRun, NativeCallbacks {
+private class NativeRun(private val pipe: BytePipe, private val host: RunHost) : CoreRun, NativeCallbacks {
     private val lock = Any()
     private var session = NativeCore.create(this).also { check(it != 0L) { "the core refused the session" } }
-    private var reading = false
+    private var running = false
     private var rom: ByteArray? = null
-    private var error = ReadResult.Failed(CoreError.INTERNAL, "")
+    private var error = RunResult.Failed(CoreError.INTERNAL, "")
 
-    override fun read(rom: ColtRom): ReadResult {
+    override fun read(rom: ColtRom) =
+        run({ NativeCore.read(it, rom.protocolId) }) { this.rom?.let { RunResult.Read(it) } ?: error }
+
+    override fun write(rom: ColtRom, file: ByteArray) =
+        run({ NativeCore.write(it, rom.protocolId, file) }) { RunResult.Written }
+
+    private fun run(call: (Long) -> Int, success: () -> RunResult): RunResult {
         val session =
             synchronized(lock) {
-                check(session != 0L && !reading) { "closed, or already reading" }
-                reading = true
+                check(session != 0L && !running) { "closed, or already running" }
+                running = true
                 session
             }
         try {
-            return when (NativeCore.read(session, rom.protocolId)) {
-                OUTCOME_SUCCESS -> this.rom?.let { ReadResult.Success(it) } ?: error
-                OUTCOME_CANCELLED -> ReadResult.Cancelled
+            return when (call(session)) {
+                OUTCOME_SUCCESS -> success()
+                OUTCOME_CANCELLED -> RunResult.Cancelled
                 else -> error
             }
         } finally {
-            synchronized(lock) { reading = false }
+            synchronized(lock) { running = false }
         }
     }
 
     // The lock keeps the session alive during the call. The core never waits in
-    // cancel, so this cannot hold up a read that is ending.
+    // cancel, so this cannot hold up a run that is ending.
     override fun cancel() =
         synchronized(lock) {
             if (session != 0L) {
@@ -49,7 +55,7 @@ private class NativeRun(private val pipe: BytePipe, private val host: ReadHost) 
 
     override fun close() =
         synchronized(lock) {
-            check(!reading) { "closed during a read" }
+            check(!running) { "closed during a run" }
             if (session != 0L) {
                 NativeCore.destroy(session)
                 session = 0L
@@ -73,7 +79,7 @@ private class NativeRun(private val pipe: BytePipe, private val host: ReadHost) 
     }
 
     override fun onError(kind: Int, detail: String) {
-        error = ReadResult.Failed(kind, detail)
+        error = RunResult.Failed(kind, detail)
     }
 
     private companion object {

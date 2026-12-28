@@ -25,10 +25,13 @@ simulate() { # port, options...
     simulators+=($!)
     adb reverse "tcp:$1" "tcp:$1"
 }
-# The ports ReadFlowTest expects.
+# The ports ReadFlowTest and WriteFlowTest expect.
 simulate 29100
 simulate 29101 --delay-ms 5
 simulate 29102 --disconnect-after 200
+simulate 29103 --keep-flash 1
+simulate 29104 --keep-flash 1 --disconnect-after-erase 100
+simulate 29105 --keep-flash 1 --delay-ms 5
 
 # -g grants the notification permission, whose dialog would cover the app.
 adb install -r -t -g "$apks/debug/app-debug.apk"

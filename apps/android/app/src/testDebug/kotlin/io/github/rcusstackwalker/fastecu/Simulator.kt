@@ -16,9 +16,4 @@ class Simulator(vararg options: String) : Closeable {
         process.destroy()
         process.waitFor()
     }
-
-    companion object {
-        /** What the simulator serves; see `apps/wire_server/simulated_pipe.h`. */
-        fun rom(sizeKib: Int) = ByteArray(sizeKib * 1024) { (it * 31 + (it shr 8)).toByte() }
-    }
 }

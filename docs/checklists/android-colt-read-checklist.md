@@ -1,6 +1,7 @@
 # Android app: Colt ROM read checklist
 
-The app can only read. Nothing here qualifies writing, and a pass changes no
+Nothing here qualifies writing, which has
+[its own checklist](android-colt-write-checklist.md), and a pass changes no
 `hardware_status`.
 
 Use the spare 47110032 ECU with the stock ROM whose SHA-256 is in the

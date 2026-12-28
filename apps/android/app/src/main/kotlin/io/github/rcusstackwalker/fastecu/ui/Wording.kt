@@ -4,14 +4,20 @@ import androidx.annotation.StringRes
 import io.github.rcusstackwalker.fastecu.R
 import io.github.rcusstackwalker.fastecu.adapter.AdapterState
 import io.github.rcusstackwalker.fastecu.core.CoreError
+import io.github.rcusstackwalker.fastecu.run.Job
+import io.github.rcusstackwalker.fastecu.run.RunState
 import java.time.LocalDateTime
 import java.time.format.DateTimeFormatter
 import java.util.Locale
 
-/** What a failed read means to the operator. The core's detail goes below it. */
+/** What a failure before any erase means to the operator. The core's detail goes below it. */
 @StringRes
-fun failureText(error: Int): Int =
-    if (error == CoreError.DISCONNECTED) R.string.failed_disconnected else R.string.failed_other
+fun failureText(failed: RunState.Failed): Int =
+    when {
+        failed.job is Job.Write -> R.string.failed_write
+        failed.error == CoreError.DISCONNECTED -> R.string.failed_disconnected
+        else -> R.string.failed_other
+    }
 
 @StringRes
 fun adapterText(state: AdapterState): Int =

@@ -3,7 +3,7 @@ package io.github.rcusstackwalker.fastecu.core
 import io.github.rcusstackwalker.fastecu.adapter.BytePipe
 import java.io.Closeable
 
-/** The two Colt ROM sizes the core reads. */
+/** The two Colt ROM sizes the core reads and writes. */
 enum class ColtRom(val protocolId: String, val sizeKib: Int) {
     KIB_384("mitsu_ecu_m32r_can", 384),
     KIB_512("mitsu_ecu_m32r_can_512kb", 512),
@@ -12,8 +12,8 @@ enum class ColtRom(val protocolId: String, val sizeKib: Int) {
 /** A run has [count] phases, numbered from 1; [done] of [total] counts within one. */
 data class Progress(val phase: String, val index: Int, val count: Int, val done: Int, val total: Int)
 
-/** Called on the thread that runs [CoreRun.read]. */
-interface ReadHost {
+/** Called on the thread that runs [CoreRun.read] or [CoreRun.write]. */
+interface RunHost {
     fun onLog(level: Int, text: String)
 
     fun onProgress(progress: Progress)
@@ -22,14 +22,16 @@ interface ReadHost {
     fun onPrompt(kind: Int, arguments: Map<String, String>): Boolean
 }
 
-sealed interface ReadResult {
-    class Success(val rom: ByteArray) : ReadResult
+sealed interface RunResult {
+    class Read(val rom: ByteArray) : RunResult
 
-    /** Cancelled, or the operator declined to start. */
-    data object Cancelled : ReadResult
+    data object Written : RunResult
+
+    /** Cancelled, or the operator declined a question. */
+    data object Cancelled : RunResult
 
     /** [error] is an `FE_ERROR_` value, listed in [CoreError]. */
-    data class Failed(val error: Int, val detail: String) : ReadResult
+    data class Failed(val error: Int, val detail: String) : RunResult
 }
 
 /** The `FE_ERROR_` values of `fastecu_core.h`. */
@@ -51,17 +53,19 @@ object CorePrompt {
 
 fun interface FlashCore {
     /** The caller opens [pipe] before this and closes it after the run. */
-    fun openRun(pipe: BytePipe, host: ReadHost): CoreRun
+    fun openRun(pipe: BytePipe, host: RunHost): CoreRun
 }
 
-/** One read. It has no way to write to an ECU. */
+/** Blocks until each run ends. An exception thrown by the pipe or host ends a run and is rethrown. */
 interface CoreRun : Closeable {
-    /** Blocks until the read ends. An exception thrown by the pipe or host ends it and is rethrown here. */
-    fun read(rom: ColtRom): ReadResult
+    fun read(rom: ColtRom): RunResult
 
-    /** Stops the read, or the next one. May be called from any thread, also after [close]. */
+    /** [file] is a whole ROM file. The core corrects the checksum of a copy, and asks before it erases. */
+    fun write(rom: ColtRom, file: ByteArray): RunResult
+
+    /** Stops the run, or the next one. May be called from any thread, also after [close]. */
     fun cancel()
 
-    /** Must not be called during [read]. */
+    /** Must not be called during a run. */
     override fun close()
 }

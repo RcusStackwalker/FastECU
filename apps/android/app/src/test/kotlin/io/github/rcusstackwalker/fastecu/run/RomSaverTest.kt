@@ -4,7 +4,7 @@ import io.github.rcusstackwalker.fastecu.adapter.BytePipe
 import io.github.rcusstackwalker.fastecu.core.ColtRom
 import io.github.rcusstackwalker.fastecu.core.CoreRun
 import io.github.rcusstackwalker.fastecu.core.FlashCore
-import io.github.rcusstackwalker.fastecu.core.ReadResult
+import io.github.rcusstackwalker.fastecu.core.RunResult
 import java.io.ByteArrayOutputStream
 import java.io.IOException
 import java.io.InputStream
@@ -48,10 +48,12 @@ class RomSaverTest {
     private var seed = 0
     private val core = FlashCore { _, _ ->
         object : CoreRun {
-            override fun read(rom: ColtRom): ReadResult {
+            override fun read(rom: ColtRom): RunResult {
                 seed++
-                return ReadResult.Success(ByteArray(rom.sizeKib * 1024) { (it + seed).toByte() })
+                return RunResult.Read(ByteArray(rom.sizeKib * 1024) { (it + seed).toByte() })
             }
+
+            override fun write(rom: ColtRom, file: ByteArray) = RunResult.Written
 
             override fun cancel() = Unit
 
@@ -59,10 +61,10 @@ class RomSaverTest {
         }
     }
     private val lastRead by lazy { LastRead(folder.root) }
-    private val controller by lazy { RunController(core, lastRead) { it.run() } }
+    private val controller by lazy { RunController(core, lastRead, PendingWrite(folder.root)) { it.run() } }
     private val saver by lazy { RomSaver(controller, CoroutineScope(Dispatchers.Unconfined)) }
 
-    private fun readRom() = controller.start(ColtRom.KIB_384) { NoPipe }
+    private fun readRom() = controller.start(Job.Read(ColtRom.KIB_384)) { NoPipe }
 
     private fun saveState() = (controller.state.value as RunState.ReadDone).save
 
@@ -114,10 +116,10 @@ class RomSaverTest {
     @Test
     fun aLateSaveDoesNotTouchTheNextRom() {
         for (complete in listOf(true, false)) {
-            controller.dismiss()
+            controller.dismiss(controller.state.value)
             readRom()
             val readAnother = {
-                controller.dismiss()
+                controller.dismiss(controller.state.value)
                 readRom()
                 Unit
             }
