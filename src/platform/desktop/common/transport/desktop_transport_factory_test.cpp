@@ -19,6 +19,7 @@ using fastecu::flash::DesktopCanTransportConfig;
 using fastecu::flash::Iso15765Config;
 using fastecu::flash::ListDesktopSerialPorts;
 using fastecu::flash::OpenDesktopCanFlashTransport;
+using fastecu::flash::SelectDesktopAdapterPort;
 using fastecu::testing::IsErr;
 using fastecu::testing::IsOk;
 
@@ -139,6 +140,38 @@ TEST(TestDesktopTransportFactory, refusesToOpenWhenTheNamedDeviceIsNotAJ2534Adap
 #else
     ASSERT_THAT(transport, IsOk());
 #endif
+}
+
+TEST(TestDesktopTransportFactory, selectsTheAdapterPortWithoutOpeningIt)
+{
+    DesktopCanTransportConfig config;
+    config.backend_factory = []() -> SerialBackend *
+    {
+        auto *fake = new NiceFakeBackend();
+        EXPECT_CALL(*fake, CheckSerialPorts())
+            .WillRepeatedly(::testing::Return(QStringList{kBluetoothPort, kOpenPort0}));
+        EXPECT_CALL(*fake, OpenSerialPort()).Times(0);
+        return fake;
+    };
+
+#if defined(Q_OS_UNIX)
+    const std::string expected = kOpenPort0.toStdString();
+#else
+    // Every Windows entry is adapter-capable; see skipsNonJ2534PortsWhenNoNameIsGiven.
+    const std::string expected = kBluetoothPort.toStdString();
+#endif
+    EXPECT_THAT(SelectDesktopAdapterPort(config), fastecu::testing::IsOkAnd(::testing::Eq(expected)));
+}
+
+TEST(TestDesktopTransportFactory, selectionReportsMissingPorts)
+{
+    FakeBackend *fake = nullptr;
+    auto named = ConfigWith(&fake, {kOpenPort0}, "");
+    named.port_name = "cu.usbmodem7 - OpenPort 2.0";
+
+    EXPECT_THAT(SelectDesktopAdapterPort(named), IsErr(ErrorKind::kInvalidConfig));
+    EXPECT_THAT(SelectDesktopAdapterPort(ConfigWith(&fake, {}, "")), IsErr(ErrorKind::kDisconnected));
+    EXPECT_THAT(SelectDesktopAdapterPort({}), IsErr(ErrorKind::kInvalidConfig));
 }
 
 TEST(TestDesktopTransportFactory, reportsDisconnectedWhenTheOpenFails)

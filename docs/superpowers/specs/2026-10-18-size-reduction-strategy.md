@@ -70,7 +70,7 @@ rolling out.
 | 3. Colt cancellation ownership, then separate test compression | 1.9k Colt executor + tests | Ownership merged; shared-test compression completed in the CAN stack |
 | 4. Roll out per family | ~35k remaining executor code and tests | CAN/mixed-CAN ownership implemented within the separately approved growth budget; hardware unchanged |
 | 5. Thin main-window tests | 4.7k | Measured per coordinator |
-| 6. Android | Adds code | Kept small by reusing the Qt UI and portable drivers |
+| 6. Android | Adds code | Kept small by a narrow native app and portable drivers |
 
 ### 1. Delete remote mode
 
@@ -207,32 +207,19 @@ already removes the remote-mode cases.
 
 ### 6. Android
 
-The Android app has full parity with desktop and works with a wired OpenPort
-2.0 and with Bluetooth STN-class adapters (STN11xx/22xx command set). Plain
-ELM327 chips are not supported: they cannot set arbitrary K-Line baud rates or
-ISO-TP flow control. Parity must not mean a second UI, so:
+Superseded on 2026-12-28. Android no longer ships the desktop Qt UI with full
+parity. The [Android Colt flasher design](2026-12-28-android-colt-flasher-design.md)
+proposes a native Kotlin app over a C interface to the portable core, starting
+with Colt flashing over a wired OpenPort 2.0.
 
-1. **Spike the toolchain first.** Build the existing Qt Widgets application for
-   Android (arm64-v8a, API 29) through Bazel and `rules_qt`. If that fails,
-   stop and reopen the UI decision before writing Android code.
-2. **Portable adapter drivers.** Move the OpenPort protocol driver out of
-   [src/platform/desktop/unix/j2534](../../../src/platform/desktop/unix/j2534)
-   into the portable backend without Qt types, and add an STN driver. Both run
-   over a platform byte pipe and implement the transport ports the phase 3
-   guarded transport uses. macOS and Linux switch to the portable OpenPort
-   driver; Windows keeps the vendor J2534 DLL and its 32-bit bridge.
-3. **Android platform layer.** Byte pipes for USB serial and BLE, and
-   permissions. JNI only where Qt does not cover the platform API.
-4. **Parity.** Android runs the same Qt UI. Touch-optimize only the screens
-   that prove painful in use.
-
-The versioned C ABI and Kotlin application in the
-[modularization plan](../../modularization-plan.md) are dropped.
+Still in force: adapter drivers live in the portable backend over a byte pipe,
+Windows keeps the vendor J2534 DLL and its 32-bit bridge, and plain ELM327 chips
+are not supported.
 
 ## Not changed
 
 - Bazel as the build graph, layer visibility, and the portable-core gate. The
-  backend stays Qt-free so it is host-testable, even though Android runs Qt.
+  backend stays Qt-free so it is host-testable and reusable from Android.
 - Windows support through the vendor J2534 DLL.
 - [The caller owns flash transport lifetime](../../adr/0015-caller-owns-flash-transport-lifetime.md).
 - Hardware qualification: replaying a transcript is not hardware evidence.

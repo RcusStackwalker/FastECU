@@ -28,6 +28,11 @@ newline-delimited: exactly one JSON object is written to stdout per outcome,
 including `ports`, setup failures, and explicit `connect` failures; diagnostics
 are written to stderr.
 
+`--driver portable` runs the same commands through the Qt-free OpenPort driver
+instead of the desktop application's own (`--driver desktop`, the default). It
+needs macOS or Linux, where the adapter appears as a serial port. Record which
+driver produced each result; evidence for one does not qualify the other.
+
 ## 1. Preconditions
 
 - [ ] The device under test is a bench or spare ECU. Never a car.
@@ -157,7 +162,7 @@ session — they are documented behavior, not bugs to route around mid-run.
       check fails. The bench test image produced status `0x01` despite complete,
       byte-identical userspace and top-bank readback; use a full dump comparison
       when qualifying deliberately patched images.
-- [ ] With `--script -`, global options (`--port`, `--json`, `--verbose`,
+- [ ] With `--script -`, global options (`--port`, `--driver`, `--json`, `--verbose`,
       `--timeout`, `--keep-going`, `--no-connect`, `--vendor-ext`,
       `--stats`, `--script`) belong on the outer invocation. They are
       rejected on individual script lines rather than silently discarded.

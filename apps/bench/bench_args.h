@@ -18,9 +18,18 @@ namespace fastecu::bench
 // what the desktop app does.
 inline constexpr std::string_view kStepSeparator = ":";
 
+// What speaks to the adapter: the desktop application's own driver, or the
+// Qt-free OpenPort driver meant for the phone applications.
+enum class AdapterDriver
+{
+    kDesktop,
+    kPortable,
+};
+
 struct GlobalOptions
 {
     std::string port_name;
+    AdapterDriver driver = AdapterDriver::kDesktop;
     bool json = false;
     bool verbose = false;
     int timeout_ms = 500;
