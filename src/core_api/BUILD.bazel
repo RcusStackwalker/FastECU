@@ -1,0 +1,49 @@
+load("@rules_cc//cc:cc_library.bzl", "cc_library")
+load("//bazel:gtest_targets.bzl", "fastecu_portable_gtest")
+
+package(default_visibility = ["//visibility:private"])
+
+exports_files(
+    [".clang-tidy"],
+    visibility = ["//visibility:public"],
+)
+
+cc_library(
+    name = "fastecu_core_header",
+    srcs = ["header_is_c.c"],
+    hdrs = ["fastecu_core.h"],
+    visibility = ["//bazel/layers:apps"],
+)
+
+cc_library(
+    name = "flash_run",
+    srcs = ["flash_run.cpp"],
+    hdrs = ["flash_run.h"],
+    deps = [
+        ":fastecu_core_header",
+        "//src/backend/flash:flash_executor",
+        "//src/backend/ports",
+    ],
+)
+
+# What an app links: the implementation behind fastecu_core.h.
+cc_library(
+    name = "fastecu_core",
+    srcs = ["entry_points.cpp"],
+    implementation_deps = [
+        ":fastecu_core_header",
+        ":flash_run",
+        "//src/backend/ports",
+    ],
+    visibility = ["//bazel/layers:apps"],
+)
+
+fastecu_portable_gtest(
+    name = "fastecu_core_test",
+    srcs = ["fastecu_core_test.cpp"],
+    deps = [
+        ":fastecu_core",  # keep: the implementation under test
+        ":fastecu_core_header",
+        "@googletest//:gtest",
+    ],
+)

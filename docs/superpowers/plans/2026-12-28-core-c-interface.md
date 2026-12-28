@@ -48,7 +48,7 @@
 Later tasks and the Android app rely on these exact names.
 
 ```c
-#define FE_API_VERSION 1u
+#define FE_API_VERSION 1U
 uint32_t fe_api_version(void);
 
 enum { FE_ADAPTER_OPENPORT2 = 1 };

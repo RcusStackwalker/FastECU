@@ -418,7 +418,7 @@ works.
 
 ```sh
 # The PR gate: portable tests and every committed seed under ASan + UBSan.
-bazel test --config=asan //src/algorithms/... //src/backend/...
+bazel test --config=asan //src/algorithms/... //src/backend/... //src/core_api/...
 # Coverage-guided fuzzing of one property.
 bazel run --config=fuzztest //src/algorithms/expression:expression_fuzz_test -- \
     --fuzz=ExpressionFuzz.EvaluatesAnyExpressionSafely --fuzz_for=10m
