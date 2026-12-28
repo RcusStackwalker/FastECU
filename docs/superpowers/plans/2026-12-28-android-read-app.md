@@ -12,7 +12,7 @@
 
 ## Global Constraints
 
-- `minSdk 29`, `compileSdk 37`, `targetSdk 37`, application id `io.github.rcusstackwalker.fastecu`.
+- `minSdk 29`, `compileSdk 37.2`, `targetSdk 37`, application id `io.github.rcusstackwalker.fastecu`.
 - The app contains no write path: the shim passes only `FE_OPERATION_READ`, and every prompt kind except `FE_PROMPT_BEGIN` is declined.
 - Only `mitsu_ecu_m32r_can` (384 KiB) and `mitsu_ecu_m32r_can_512kb` (512 KiB) are offered.
 - No flashing rule or adapter command in Kotlin. The shim converts types only.
@@ -77,12 +77,12 @@ class LaunchTest {
 
 - [ ] **Step 3: Install the missing tools, after asking the maintainer:** command-line tools and NDK 29.0.14206865 into `~/Library/Android/sdk`.
 - [ ] **Step 4: Create the Gradle project** with the pinned versions, `distributionSha256Sum` from gradle.org, and `-Xcheck:jni` plus `java.library.path` set to the host library for unit tests. Run `./gradlew testDebugUnitTest`. Expected: `loadsTheCoreItWasBuiltFor` FAILS with `UnsatisfiedLinkError`.
-- [ ] **Step 5: Implement the shim** `jint Java_…_NativeCore_apiVersion(JNIEnv *, jclass)` in a `cc_binary` with `linkshared`, tagged `manual`, depending on `//src/core_api:entry_points`. It uses the NDK's `jni.h` for Android and `rules_java`'s for the host. Only `Java_*` and `JNI_OnLoad` are exported. Add `--config=android_x86_64` and set the NDK API level to 29.
+- [ ] **Step 5: Implement the shim** `jint Java_…_NativeCore_apiVersion(JNIEnv *, jclass)` in a `cc_binary` with `linkshared`, tagged `manual`, depending on `//src/core_api:entry_points`. It uses the NDK's `jni.h` for Android and `rules_java`'s for the host. Only `Java_*` is exported, and the Android libraries are aligned for 16 KiB pages. Add `--config=android_x86_64` and set the NDK API level to 29.
 - [ ] **Step 6: Run** `scripts/android-native-libs.sh host arm64-v8a x86_64 && (cd apps/android && ./gradlew lint testDebugUnitTest assembleDebug assembleRelease)`. Expected: BUILD SUCCESSFUL. Then `bazel build //...` without `ANDROID_NDK_HOME`. Expected: success, no JDK download.
-- [ ] **Step 7: Write `scripts/android-apk-check.sh APK`:** fails if the APK holds a native library outside `lib/arm64-v8a`, requests `INTERNET`, or contains a class named `TcpPipe`. Expected: passes on the release APK and fails on the debug APK.
+- [ ] **Step 7: Write `scripts/android-apk-check.sh APK`:** fails if the APK holds a native library outside `lib/arm64-v8a` or one not aligned for 16 KiB pages, requests `INTERNET`, or contains a class named `TcpPipe`. Expected: passes on the release APK and fails on the debug APK.
 - [ ] **Step 8: Add two CI jobs.** Both start with a `git diff --name-only` check against the base branch and finish early unless `apps/android`, `apps/wire_server`, `src/core_api`, `src/backend`, `src/algorithms`, `bazel`, `MODULE.bazel` or the Android scripts changed.
   - `Android app (build, unit and JNI tests)`: Step 6's commands plus the APK check. Blocks a merge.
-  - `Android app (emulator, advisory)`: enables `/dev/kvm`, then runs `connectedDebugAndroidTest` on an API 36 `x86_64` image. A failure is a workflow warning and a job-summary line, not a failed job, and uploads screenshots and logcat.
+  - `Android app (emulator, advisory)`: enables `/dev/kvm`, then runs the APKs of the first job on an API 36 `x86_64` image through `scripts/android-emulator-tests.sh`. A failure is a workflow warning and a job-summary line, not a failed job, and uploads screenshots and logcat.
 - [ ] **Step 9: Pin the same NDK in the existing cross-compile job**, so all Android builds use one version.
 - [ ] **Step 10: Exclude `apps/android/**` from Sonar coverage**, because its tests report none to Sonar, and extend `scripts/tests/sonar_scope_test.py` if it checks that list.
 - [ ] **Step 11: Commit** `feat(android): build an app that loads the core, tested in CI`, then, with the maintainer's agreement, push and open a draft pull request. Expected: both jobs pass. If the emulator cannot run there, stop and report before Task 2.

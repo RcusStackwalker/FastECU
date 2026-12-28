@@ -22,6 +22,32 @@ than validate an unselected MSVC toolchain under `--force_pic`. The
 PIC mode already implemented by the NDK's unconditional `-fPIC`, allowing
 Android cross-compilation from Unix hosts with the same default flag.
 
+## Android app
+
+The app in `apps/android` is built by Gradle around a library that Bazel builds
+([ADR 0031](adr/0031-build-the-android-app-with-gradle.md)). It needs a JDK 17 or
+newer, an Android SDK in `ANDROID_HOME`, and NDK 29.0.14206865:
+
+```bash
+"$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "ndk;29.0.14206865"
+export ANDROID_NDK_HOME="$ANDROID_HOME/ndk/29.0.14206865"
+
+# After every C++ change; name targets to build fewer.
+scripts/android-native-libs.sh
+
+# Lint, JVM tests and all APKs.
+(cd apps/android && ./gradlew lint testDebugUnitTest assembleDebug assembleRelease assembleDebugAndroidTest)
+scripts/android-apk-check.sh apps/android/app/build/outputs/apk/release/app-release-unsigned.apk
+
+# With an emulator running.
+scripts/android-emulator-tests.sh
+```
+
+In CI, `Android app (build and JVM tests)` blocks a merge. `Android app (emulator,
+advisory)` only reports: a failure is a warning on the pull request and in the job
+summary. It may start to block after 20 runs in a row without a retry. Both finish
+early when a pull request touches nothing the app is built from.
+
 ## Static analysis
 
 ### prek

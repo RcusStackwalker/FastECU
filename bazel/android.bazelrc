@@ -9,3 +9,7 @@ build:android --repo_env=ANDROID_NDK_HOME
 # gtest binaries (compiled only, never run on the host) need it to link.
 build:android --linkopt=-lc++_static
 build:android --linkopt=-lc++abi
+
+# The same for CI's x86_64 emulator; the later --platforms wins.
+build:android_x86_64 --config=android
+build:android_x86_64 --platforms=//bazel/platforms:android_x86_64
