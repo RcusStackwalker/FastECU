@@ -9,6 +9,7 @@
 #include <optional>
 #include <ranges>
 #include <span>
+#include <string>
 #include <string_view>
 #include <vector>
 
@@ -16,9 +17,11 @@
 #include "apps/bench/bench_files.h"
 #include "apps/bench/bench_session.h"
 #include "apps/bench/sigint_cancellation_token.h"
+#include "src/backend/adapters/openport/openport_can_flash_transport.h"
 #include "src/backend/flash/flash_executor.h"
 #include "src/backend/ports/event_sink.h"
 #include "src/platform/desktop/common/ports/qt_clock.h"
+#include "src/platform/desktop/common/ports/serial_pipe/qt_serial_byte_pipe.h"
 #include "src/platform/desktop/common/serial/desktop_serial_factory.h"
 #include "src/platform/desktop/common/transport/desktop_transport_factory.h"
 
@@ -28,6 +31,7 @@ namespace
 using fastecu::Error;
 using fastecu::Result;
 using fastecu::Status;
+using fastecu::bench::AdapterDriver;
 using fastecu::bench::BenchSession;
 using fastecu::bench::GlobalOptions;
 using fastecu::bench::IBenchEnvironment;
@@ -85,7 +89,9 @@ class DesktopBenchEnvironment final : public IBenchEnvironment
         constexpr fastecu::flash::Iso15765Config kCanConfig{
             .bitrate = 500000, .request_id = 0x7E0, .response_id = 0x7E8, .extended_id = false};
         Result<std::unique_ptr<fastecu::flash::ICanFlashTransport>> transport =
-            fastecu::flash::OpenDesktopCanFlashTransport(transport_config, kCanConfig);
+            options.driver == AdapterDriver::kPortable
+                ? OpenPortableTransport(transport_config, kCanConfig)
+                : fastecu::flash::OpenDesktopCanFlashTransport(transport_config, kCanConfig);
         if (!transport.has_value())
         {
             return std::unexpected(transport.error());
@@ -123,10 +129,33 @@ class DesktopBenchEnvironment final : public IBenchEnvironment
     }
 
   private:
+    Result<std::unique_ptr<fastecu::flash::ICanFlashTransport>>
+    OpenPortableTransport(const fastecu::flash::DesktopCanTransportConfig& config,
+                          const fastecu::flash::Iso15765Config& can)
+    {
+        const Result<std::string> port = fastecu::flash::SelectDesktopAdapterPort(config);
+        if (!port.has_value())
+        {
+            return std::unexpected(port.error());
+        }
+        pipe_.reset(); // release the port before opening it again
+        Result<std::unique_ptr<QtSerialBytePipe>> pipe = QtSerialBytePipe::Open(*port);
+        if (!pipe.has_value())
+        {
+            return std::unexpected(pipe.error());
+        }
+        pipe_ = std::move(*pipe);
+        auto transport = std::make_unique<fastecu::openport::OpenPortCanFlashTransport>(*pipe_, clock_, events_);
+        return transport->Configure(can)
+            .and_then([&] { return transport->Open(); })
+            .transform([&] { return std::unique_ptr<fastecu::flash::ICanFlashTransport>(std::move(transport)); });
+    }
+
     const fastecu::ICancellationToken& cancellation_;
     StderrEventSink events_;
     QtClock clock_;
     std::ofstream trace_;
+    std::unique_ptr<QtSerialBytePipe> pipe_; // outlives the session driving it
     std::optional<BenchSession> session_;
     TrafficEvidence last_setup_traffic_;
 };

@@ -68,6 +68,11 @@ OpenPortCanFlashTransport::OpenPortCanFlashTransport(IBytePipe& pipe, IClock& cl
 {
 }
 
+OpenPortCanFlashTransport::~OpenPortCanFlashTransport()
+{
+    Close();
+}
+
 Status OpenPortCanFlashTransport::ResetConnection()
 {
     return Close();

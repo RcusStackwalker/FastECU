@@ -34,6 +34,10 @@ struct DesktopCanTransportConfig
 
 Result<std::vector<std::string>> ListDesktopSerialPorts(const DesktopCanTransportConfig& config);
 
+// The "<port> - <description>" entry OpenDesktopCanFlashTransport would use,
+// for a driver that opens the port itself.
+Result<std::string> SelectDesktopAdapterPort(const DesktopCanTransportConfig& config);
+
 Result<std::unique_ptr<ICanFlashTransport>> OpenDesktopCanFlashTransport(const DesktopCanTransportConfig& config,
                                                                          const Iso15765Config& can);
 

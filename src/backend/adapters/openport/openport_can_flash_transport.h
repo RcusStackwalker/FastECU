@@ -25,6 +25,8 @@ class OpenPortCanFlashTransport final : public flash::ICanFlashTransport
 {
   public:
     OpenPortCanFlashTransport(IBytePipe& pipe, IClock& clock, IEventSink& events);
+    // Closes the channel if it is still open.
+    ~OpenPortCanFlashTransport() override;
 
     Status ResetConnection() override;
     Status Configure(const flash::Iso15765Config& config) override;

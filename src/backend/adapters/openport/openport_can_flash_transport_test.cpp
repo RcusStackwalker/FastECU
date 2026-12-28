@@ -51,6 +51,12 @@ const bytes::Bytes kSessionMessage = Raw("\x00\x00\x07\xe8\x50\x85"sv);
 class OpenPortCanFlashTransportTest : public ::testing::Test
 {
   protected:
+    // Lets a test leave the adapter open: destroying the transport then finds
+    // it gone instead of writing unexpected commands.
+    void TearDown() override
+    {
+        pipe_.FailNextWrite({.kind = ErrorKind::kDisconnected, .detail = "test over"});
+    }
     void ExpectSetup(std::string_view connect = "ato6 0 500000 6\r\n")
     {
         pipe_.ExpectWrite(Raw("ata\r\n"), {kAck});
@@ -162,6 +168,19 @@ TEST_F(OpenPortCanFlashTransportTest, CloseSucceedsWhenTheAdapterIsGone)
 
     EXPECT_THAT(transport_.Close(), IsOk());
     EXPECT_THAT(events_.logs, Contains(Pair(LogLevel::kWarning, HasSubstr("unplugged"))));
+}
+
+TEST_F(OpenPortCanFlashTransportTest, DestructionClosesAnOpenAdapter)
+{
+    {
+        OpenPortCanFlashTransport transport(pipe_, clock_, events_);
+        ExpectSetup();
+        ASSERT_THAT(transport.Configure(kColtCan), IsOk());
+        ASSERT_THAT(transport.Open(), IsOk());
+        ExpectClose();
+    }
+
+    EXPECT_TRUE(pipe_.Finished());
 }
 
 TEST_F(OpenPortCanFlashTransportTest, CanReopenAfterClose)

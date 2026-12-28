@@ -130,6 +130,27 @@ TEST(BenchArgs, RejectsKnownDestructivePdusThroughDiagnosticCommands)
     }
 }
 
+TEST(BenchArgs, ParsesTheDriver)
+{
+    const auto unset = Parse({"connect"});
+    ASSERT_THAT(unset, fastecu::testing::IsOk());
+    EXPECT_EQ(unset->options.driver, AdapterDriver::kDesktop);
+
+    const auto desktop = Parse({"--driver", "desktop", "connect"});
+    ASSERT_THAT(desktop, fastecu::testing::IsOk());
+    EXPECT_EQ(desktop->options.driver, AdapterDriver::kDesktop);
+
+    const auto portable = Parse({"--driver", "portable", "connect"});
+    ASSERT_THAT(portable, fastecu::testing::IsOk());
+    EXPECT_EQ(portable->options.driver, AdapterDriver::kPortable);
+}
+
+TEST(BenchArgs, RejectsAnUnknownDriver)
+{
+    EXPECT_THAT(Parse({"--driver", "foo", "connect"}),
+                fastecu::testing::IsErrWith(ErrorKind::kInvalidConfig, ::testing::HasSubstr("desktop or portable")));
+}
+
 TEST(BenchArgs, ParsesTheTracePath)
 {
     const auto parsed = Parse({"--trace", "run.log", "connect"});

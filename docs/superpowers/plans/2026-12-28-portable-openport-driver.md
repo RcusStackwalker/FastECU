@@ -84,7 +84,7 @@ This produces the reference the spec asks for. Tasks 2 and 3 can proceed without
 - [ ] **Step 1: Make a throwaway worktree** from `master`. In its `J2534_unix.cpp`, append each `WriteSerialData` buffer as `> <hex>` and each non-empty chunk polled in the constructor's `rx_buffer_` lambda as `< <hex>` to the file named by `FASTECU_ADAPTER_LOG`. Do not commit this patch.
 - [ ] **Step 2: Build it and record** a read-only session against the spare ECU:
 
-  `FASTECU_ADAPTER_LOG=/private/tmp/adapter.log bazel-bin/apps/bench/fastecu-bench connect : read 0x8056a8 192`
+  `FASTECU_ADAPTER_LOG=/private/tmp/adapter.log bazel run --config=release //apps/bench:fastecu-bench -- connect : read 0x8056a8 192`
 
   Expected: exit 0, and the log's `>` lines match the Wire reference table.
 - [ ] **Step 3: Sanitize.** Keep the setup lines, the session-start exchange (`10 85`), the 192-byte read and the close. Remove the security exchanges. Replace the 192 memory bytes with a counter `00 01 02 ...`, keeping every frame boundary, length, type and timestamp.
@@ -343,14 +343,16 @@ Result<std::string> SelectDesktopAdapterPort(const DesktopCanTransportConfig& co
 **Files:**
 - Modify: `docs/checklists/colt_czt_47110032_can_bench_checklist.md` (evidence), `docs/superpowers/specs/2026-12-28-android-colt-flasher-design.md` (step 1 status)
 
+Use `bazel run`: the bare binary only finds Qt from its runfiles directory. Give files as absolute paths.
+
 Follow the preconditions of both bench checklists first: spare ECU, tested `boot-talk` recovery, stable supply above 12 V, and a stock ROM.
 
 - [ ] **Step 1: Compare full reads**
 
 ```sh
-B=bazel-bin/apps/bench/fastecu-bench
-$B --driver desktop  dump 0x0 0x80000 /private/tmp/desktop.bin
-$B --driver portable dump 0x0 0x80000 /private/tmp/portable.bin
+B() { bazel run --config=release //apps/bench:fastecu-bench -- "$@"; }
+B --driver desktop  dump 0x0 0x80000 /private/tmp/desktop.bin
+B --driver portable dump 0x0 0x80000 /private/tmp/portable.bin
 cmp /private/tmp/desktop.bin /private/tmp/portable.bin && echo SAME
 ```
 

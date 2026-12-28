@@ -83,6 +83,21 @@ Status ApplyPortOption(GlobalOptions& options, std::string_view value)
     return {};
 }
 
+Status SetDriver(GlobalOptions& options, std::string_view value)
+{
+    if (value == "desktop")
+    {
+        options.driver = AdapterDriver::kDesktop;
+        return {};
+    }
+    if (value == "portable")
+    {
+        options.driver = AdapterDriver::kPortable;
+        return {};
+    }
+    return Fail(ErrorKind::kInvalidConfig, std::format("--driver must be desktop or portable, not {}", value));
+}
+
 Status SetTimeout(GlobalOptions& options, std::string_view value)
 {
     const Result<std::uint32_t> timeout = ParseU32(value);
@@ -138,6 +153,7 @@ constexpr std::array kGlobalOptions{
     GlobalOptionSpec{.name = "--vendor-ext", .apply = SetFlag<&GlobalOptions::vendor_ext>},
     GlobalOptionSpec{.name = "--stats", .apply = SetFlag<&GlobalOptions::stats>},
     GlobalOptionSpec{.name = "--port", .takes_value = true, .apply = ApplyPortOption},
+    GlobalOptionSpec{.name = "--driver", .takes_value = true, .apply = SetDriver},
     GlobalOptionSpec{.name = "--timeout", .takes_value = true, .apply = SetTimeout},
     GlobalOptionSpec{.name = "--trace", .takes_value = true, .apply = SetTrace},
     GlobalOptionSpec{.name = "--script", .takes_value = true, .apply = SetScript},
