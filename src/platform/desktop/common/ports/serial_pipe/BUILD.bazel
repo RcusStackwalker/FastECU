@@ -1,0 +1,36 @@
+load("@rules_cc//cc:cc_library.bzl", "cc_library")
+load("//bazel:gtest_targets.bzl", "fastecu_gtest")
+load("//bazel:qt_targets.bzl", "COMMON_COPTS")
+
+package(default_visibility = [
+    "//bazel/layers:apps",
+    "//bazel/layers:platform",
+])
+
+cc_library(
+    name = "serial_pipe",
+    srcs = ["qt_serial_byte_pipe.cpp"],
+    hdrs = ["qt_serial_byte_pipe.h"],
+    copts = COMMON_COPTS,
+    implementation_deps = [
+        "//bazel/qt:core",
+        "//bazel/qt:serial_port",
+    ],
+    deps = ["//src/backend/ports"],
+)
+
+fastecu_gtest(
+    name = "qt_serial_byte_pipe_test",
+    srcs = ["qt_serial_byte_pipe_test.cpp"],
+    # Drives the port through a pseudo-terminal.
+    target_compatible_with = select({
+        "@platforms//os:windows": ["@platforms//:incompatible"],
+        "//conditions:default": [],
+    }),
+    deps = [
+        ":serial_pipe",
+        "//src/backend/ports/testing:result_matchers",
+        "//src/platform/desktop/common/testing:core_application_environment",
+        "@googletest//:gtest",
+    ],
+)
