@@ -66,8 +66,9 @@ the parent workspace, but it is not part of this repository.
    `0x00000`-`0x08000` are ignored, the ECU bootloader stays unchanged, and
    only `0x08000`-`0x60000` is written. Then confirm:
 
-   - no `23` read request, `erase_combined`/`write_top` helper upload, or
-     request at/above `0x60000` occurs;
+   - after the security handshake, no `23` read request occurs, and neither
+     does an `erase_combined`/`write_top` helper upload or a request at/above
+     `0x60000`;
    - the stock erase-page and write-page routine uploads to `0x805568` and
      `0x8054AC` complete;
    - every source byte keeps its absolute file offset (file offset `0x08000`
@@ -98,12 +99,17 @@ the parent workspace, but it is not part of this repository.
      finishes. Reconnect with the factory-security protocol of the same
      capacity (the vendor challenge is answered by the erased userspace) and
      repeat the full write.
-   - In every case, confirm the debug log has no `23` read request, progress is
+   - In every case, confirm the debug log has no `23` read request after the
+     security handshake (the vendor handshake itself uses `23`), progress is
      monotonic, and no erase or write request targets below `0x08000`. Then
      power-cycle, read the full 512 KiB, and compare it with the file.
+   - If a write fails partway, power-cycle before retrying. The bootloader
+     disassembly shows it refusing a new download while a block is unfinished,
+     which the app reports as `Conditions not correct`. Not tried on hardware.
 
    **Recorded 2026-12-27** on one spare 47110032 ECU, `mitsu_ecu_m32r_can_512kb`:
-   all three cases passed, each with one erase trigger and an identical full
+   top region changed, top region unchanged and an interrupted write all passed,
+   each with one erase trigger and an identical full
    read-back. Power was cut about 6 s into the userspace write; the ECU stayed
    in the bootloader and the retry succeeded. `_vendor_ext_512kb` is not covered.
    These runs used the earlier sequence, which compared the top region first and

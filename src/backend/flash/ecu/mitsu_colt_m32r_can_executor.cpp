@@ -488,10 +488,11 @@ Status WriteMem(Ctx& ctx, const FlashPlan& plan, bytes::ByteView rom, PhaseSeque
     }
 
     LogInfo(ctx, std::format("Writing ROM userspace 0x{:x}-0x{:x}...", kUserspaceStart, page_write_end));
-    // Not read back afterwards. The bootloader compares each page with what it
-    // received and sums the block from flash, and it answers the final check
-    // only once its EEPROM save has finished. Reading 352 KiB back would take
-    // 4.5 minutes, because it sends one frame per 5 ms tick.
+    // Not read back afterwards. As it programs each page, the bootloader
+    // compares flash with what it received and adds flash to the block sum, and
+    // it accepts the final check only once its EEPROM save has finished.
+    // Reading 352 KiB back would take 4.5 minutes, because it sends one frame
+    // per 5 ms tick.
     if (const Status written = UploadAndCommit(ctx, kUserspaceStart, userspace, CommitCheck::kFull, &write,
                                                static_cast<std::uint32_t>(top.size()));
         !written.has_value())
