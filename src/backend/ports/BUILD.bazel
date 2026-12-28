@@ -12,6 +12,7 @@ cc_library(
     name = "ports",
     hdrs = [
         "atomic_file_writer.h",
+        "byte_pipe.h",
         "cancellation.h",
         "clock.h",
         "duration_cast.h",
