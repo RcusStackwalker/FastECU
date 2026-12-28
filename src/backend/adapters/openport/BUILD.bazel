@@ -23,6 +23,7 @@ fastecu_portable_gtest(
     deps = [
         ":openport_frames",
         "//src/algorithms/protocol",
+        "//src/algorithms/protocol/testing:byte_matchers",
         "//src/backend/ports/testing:result_matchers",
         "//src/backend/protocol/j2534:j2534_constants",
         "@googletest//:gtest",

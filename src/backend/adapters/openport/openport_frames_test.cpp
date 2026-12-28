@@ -11,6 +11,7 @@
 #include <gtest/gtest.h>
 
 #include "src/algorithms/protocol/bytes.h"
+#include "src/algorithms/protocol/testing/byte_matchers.h"
 #include "src/backend/ports/testing/result_matchers.h"
 #include "src/backend/protocol/j2534/j2534_constants.h"
 
@@ -38,9 +39,11 @@ std::vector<AdapterEvent> Parse(const std::vector<bytes::Bytes>& chunks)
     std::vector<AdapterEvent> events;
     for (const bytes::Bytes& chunk : chunks)
     {
+        SCOPED_TRACE(bytes::ToHex(chunk));
         parser.Append(chunk);
         while (true)
         {
+            SCOPED_TRACE(events.size());
             const Result<std::optional<AdapterEvent>> event = parser.Next();
             EXPECT_THAT(event, IsOk());
             if (!event.has_value() || !event->has_value())
@@ -109,7 +112,9 @@ TEST(OpenPortFrameParser, LengthByteIsUnsigned)
     const std::vector<AdapterEvent> events = Parse({input});
 
     ASSERT_EQ(events.size(), 1U);
-    EXPECT_EQ(std::get<ChannelFrame>(events[0]).body, bytes::Bytes(254, 0x5a));
+    const bytes::Bytes& body = std::get<ChannelFrame>(events[0]).body;
+    EXPECT_EQ(body.size(), 254U);
+    EXPECT_THAT(body, test_bytes::BytesFilledWith(0x5a));
 }
 
 TEST(OpenPortFrameParser, SkipsNoiseBeforeAnEvent)
@@ -151,11 +156,12 @@ std::optional<bytes::Bytes> Assemble(MessageAssembler& assembler, const std::vec
     std::optional<bytes::Bytes> message;
     for (const ChannelFrame& frame : frames)
     {
+        SCOPED_TRACE(static_cast<int>(frame.type));
         Result<std::optional<bytes::Bytes>> result = assembler.Accept(frame);
         EXPECT_THAT(result, IsOk());
         if (result.has_value() && result->has_value())
         {
-            EXPECT_FALSE(message.has_value()) << "more than one message delivered";
+            EXPECT_EQ(message, std::nullopt) << "more than one message delivered";
             message = std::move(**result);
         }
     }

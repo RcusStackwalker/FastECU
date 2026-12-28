@@ -45,6 +45,7 @@ class OpenPortCanFlashTransport final : public flash::ICanFlashTransport
     using TimePoint = std::chrono::steady_clock::time_point;
 
     Status SetUp(const flash::Iso15765Config& config);
+    void Shutdown();
     Status DiscardPendingInput();
     Status ReadVersion();
     // Sends `command` and waits for the adapter to accept it.

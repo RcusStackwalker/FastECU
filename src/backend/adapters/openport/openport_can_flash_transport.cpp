@@ -70,7 +70,7 @@ OpenPortCanFlashTransport::OpenPortCanFlashTransport(IBytePipe& pipe, IClock& cl
 
 OpenPortCanFlashTransport::~OpenPortCanFlashTransport()
 {
-    Close();
+    Shutdown();
 }
 
 Status OpenPortCanFlashTransport::ResetConnection()
@@ -98,7 +98,7 @@ Status OpenPortCanFlashTransport::Open()
     const Status ready = SetUp(*config_);
     if (!ready.has_value())
     {
-        Close();
+        Shutdown();
     }
     return ready;
 }
@@ -251,9 +251,15 @@ void OpenPortCanFlashTransport::ClearInput()
 
 Status OpenPortCanFlashTransport::Close()
 {
+    Shutdown();
+    return {};
+}
+
+void OpenPortCanFlashTransport::Shutdown()
+{
     if (!open_)
     {
-        return {};
+        return;
     }
     open_ = false;
 
@@ -284,7 +290,6 @@ Status OpenPortCanFlashTransport::Close()
         }
     }
     ClearInput();
-    return {};
 }
 
 void OpenPortCanFlashTransport::RequestUnblock() noexcept
