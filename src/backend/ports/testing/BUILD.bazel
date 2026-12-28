@@ -217,3 +217,14 @@ fastecu_portable_gtest(
         "@googletest//:gtest",
     ],
 )
+
+cc_library(
+    name = "scripted_byte_pipe",
+    hdrs = ["scripted_byte_pipe.h"],
+    deps = [
+        ":fake_clock",
+        "//src/algorithms/protocol",
+        "//src/backend/ports",
+        "@googletest//:gtest",
+    ],
+)
