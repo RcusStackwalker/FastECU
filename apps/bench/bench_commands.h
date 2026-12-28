@@ -29,6 +29,8 @@ struct PreparedStep
     std::uint32_t length = 0;
     bytes::Bytes pdu;
     std::optional<bytes::Bytes> upload_payload;
+    // Check only the block sum after a download, not the userspace guard words.
+    bool sum_only = false;
     // True when this step uploads one of the built-in erase helper routines,
     // which is what arms `erase`. Resolved here so the driver never has to
     // recognise an erase helper by matching argument strings.

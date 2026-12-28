@@ -5,6 +5,7 @@
 #include <gtest/gtest.h>
 
 #include <memory>
+#include <sstream>
 
 #include "src/algorithms/protocol/bytes_compose.h"
 #include "src/algorithms/protocol/colt/mitsu_colt_can_protocol.h"
@@ -44,12 +45,12 @@ struct Harness
     FakeCancellationToken cancellation;
     std::unique_ptr<BenchSession> session;
 
-    explicit Harness(bool vendor_challenge = false)
+    explicit Harness(bool vendor_challenge = false, std::ostream *trace = nullptr)
     {
         auto owned = std::make_unique<flash::ScriptedCanFlashTransport>();
         transport = owned.get();
         session = std::make_unique<BenchSession>(std::move(owned), kRequestId, kResponseId, clock, events, cancellation,
-                                                 vendor_challenge);
+                                                 vendor_challenge, trace);
     }
 
     void ExpectSession(bytes::Byte echoed_session = mitsu_colt_can::kSessionBootload)
@@ -112,6 +113,27 @@ TEST(BenchSession, ConnectSendsTheExactThreeHandshakePdusOnceAndRecordsEvidence)
                 test_bytes::BytesEq(mitsu_colt_can::BuildSecurityAccessKey(mitsu_colt_can::SeedKey(kSeed))));
     EXPECT_THAT(traffic.last_rx, test_bytes::BytesEq((bytes::Bytes{0x67, 0x06})));
     EXPECT_GT(traffic.elapsed_ms, 0U);
+}
+
+TEST(BenchSession, TraceRecordsEveryRequestAndReplyIncludingPendingOnes)
+{
+    std::ostringstream trace;
+    Harness harness(false, &trace);
+    harness.transport->ExpectWrite(Request(mitsu_colt_can::BuildRoutineErase()));
+    harness.transport->QueueRead(Response(bytes::Bytes{0x7F, 0x31, 0x78}));
+    harness.transport->QueueRead(Response(bytes::Bytes{0x71, 0xE0, 0x00}));
+
+    ASSERT_THAT(harness.session->Exchange(mitsu_colt_can::BuildRoutineErase(), {}), fastecu::testing::IsOk());
+
+    const std::string text = trace.str();
+    const auto request = text.find(" TX 31 e0");
+    const auto pending = text.find(" RX 7f 31 78");
+    const auto reply = text.find(" RX 71 e0 00");
+    ASSERT_NE(request, std::string::npos) << text;
+    ASSERT_NE(pending, std::string::npos) << text;
+    ASSERT_NE(reply, std::string::npos) << text;
+    EXPECT_LT(request, pending);
+    EXPECT_LT(pending, reply);
 }
 
 TEST(BenchSession, ConnectRejectsAWrongPositiveSessionEcho)

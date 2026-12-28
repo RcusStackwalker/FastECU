@@ -94,7 +94,7 @@ enum class EraseSequenceState
 };
 
 constexpr std::string_view kEraseSequenceRequirement =
-    "erase requires a successful erase helper upload (built-in upload-routine erase-page or erase-redirect without "
+    "erase requires a successful erase helper upload (built-in upload-routine erase-page or erase-combined without "
     "--from) followed by a successful unlock, with no intervening destructive or failed step in this session";
 
 EraseSequenceState AdvanceEraseSequence(EraseSequenceState state, const PreparedStep& step, bool successful)

@@ -2,6 +2,8 @@
 #include <chrono>
 #include <memory>
 #include <optional>
+#include <ostream>
+#include <string_view>
 
 #include "apps/bench/bench_session_interface.h"
 #include "src/backend/flash/can_flash_uds_channel.h"
@@ -22,7 +24,7 @@ class BenchSession final : public IBenchSession
   public:
     BenchSession(std::unique_ptr<flash::ICanFlashTransport> transport, std::uint32_t request_id,
                  std::uint32_t response_id, IClock& clock, IEventSink& events, const ICancellationToken& cancellation,
-                 bool vendor_challenge = false);
+                 bool vendor_challenge = false, std::ostream *trace = nullptr);
 
     Status Connect() override;
     Result<bytes::Bytes> Exchange(bytes::ByteView pdu, const uds::ExchangePolicy& policy) override;
@@ -34,7 +36,7 @@ class BenchSession final : public IBenchSession
     class RecordingChannel final : public uds::IUdsChannel
     {
       public:
-        explicit RecordingChannel(uds::IUdsChannel& inner);
+        RecordingChannel(uds::IUdsChannel& inner, IClock& clock, std::ostream *trace);
         Status Send(bytes::ByteView pdu, const ICancellationToken& cancellation) override;
         Result<std::optional<bytes::Bytes>> Receive(std::chrono::milliseconds timeout,
                                                     const ICancellationToken& cancellation) override;
@@ -42,7 +44,11 @@ class BenchSession final : public IBenchSession
         const bytes::Bytes& LastRx() const;
 
       private:
+        void Trace(std::string_view direction, bytes::ByteView pdu);
+
         uds::IUdsChannel& inner_;
+        IClock& clock_;
+        std::ostream *trace_;
         bytes::Bytes last_rx_;
     };
 

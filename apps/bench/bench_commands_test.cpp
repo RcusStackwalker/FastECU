@@ -459,6 +459,56 @@ TEST(BenchCommands, DownloadChunksAPayloadLargerThanTheTransferChunkSize)
                                        ::testing::_));
 }
 
+TEST(BenchCommands, SumOnlyDownloadChecksTheBlockSumWithoutTheIntegrityCheck)
+{
+    Harness harness;
+    harness.files.contents["top.bin"] = bytes::Bytes{0x11, 0x22};
+    harness.session.replies = {bytes::Bytes{0x74}, bytes::Bytes{0x76}, bytes::Bytes{0x74}, bytes::Bytes{0x76},
+                               bytes::Bytes{0x71, 0xE1, 0x00}};
+
+    const auto outcome = harness.Run(DestructiveStep(CommandId::kDownload, {"0x8000", "top.bin", "--sum-only"}));
+
+    ASSERT_TRUE(outcome.ok) << outcome.error_detail;
+    EXPECT_THAT(harness.session.requests.back(), test_bytes::BytesEq(mitsu_colt_can::BuildRoutineCheckBlockSum()));
+}
+
+TEST(BenchCommands, DownloadRejectsAnUnknownThirdArgumentBeforeIo)
+{
+    Harness harness;
+    harness.files.contents["top.bin"] = bytes::Bytes{0x11};
+
+    const auto outcome = harness.Run(DestructiveStep(CommandId::kDownload, {"0x8000", "top.bin", "--sumonly"}));
+
+    ASSERT_FALSE(outcome.ok);
+    EXPECT_EQ(outcome.error_kind, ErrorKind::kInvalidConfig);
+    EXPECT_THAT(harness.session.requests, IsEmpty());
+}
+
+TEST(BenchCommands, EraseWaitsLongerThanTheDefaultAfterAPendingReply)
+{
+    // One responsePending covers the whole sweep, top blocks included.
+    Harness harness;
+    harness.session.replies = {bytes::Bytes{0x71, 0xE0, 0x00}};
+
+    const auto outcome = harness.Run(DestructiveStep(CommandId::kErase));
+
+    ASSERT_TRUE(outcome.ok) << outcome.error_detail;
+    EXPECT_EQ(harness.session.policies.at(0).pending_timeout, 20000ms);
+}
+
+TEST(BenchCommands, RedirectRoutineNamesAreGone)
+{
+    for (const char *name : {"erase-redirect", "write-redirect"})
+    {
+        SCOPED_TRACE(name);
+        Harness harness;
+        const auto outcome = harness.Run(DestructiveStep(CommandId::kUploadRoutine, {name}));
+        ASSERT_FALSE(outcome.ok);
+        EXPECT_EQ(outcome.error_kind, ErrorKind::kInvalidConfig);
+        EXPECT_THAT(harness.session.requests, IsEmpty());
+    }
+}
+
 TEST(BenchCommands, UploadRoutineSendsTheBakedArrayToItsRamSlot)
 {
     Harness harness;
@@ -471,7 +521,7 @@ TEST(BenchCommands, UploadRoutineSendsTheBakedArrayToItsRamSlot)
         bytes::Bytes{0x74}, bytes::Bytes{0x76}, bytes::Bytes{0x74}, bytes::Bytes{0x76}, bytes::Bytes{0x71, 0xE1, 0x00},
         bytes::Bytes{0x76}};
 
-    const auto outcome = harness.Run(DestructiveStep(CommandId::kUploadRoutine, {"erase-redirect"}));
+    const auto outcome = harness.Run(DestructiveStep(CommandId::kUploadRoutine, {"erase-combined"}));
 
     ASSERT_TRUE(outcome.ok) << outcome.error_detail;
     EXPECT_THAT(harness.session.requests.at(0),
@@ -486,7 +536,7 @@ TEST(BenchCommands, UploadRoutineSendsWriteRoutinesToTheWriteRamSlot)
         bytes::Bytes{0x74}, bytes::Bytes{0x76}, bytes::Bytes{0x74}, bytes::Bytes{0x76}, bytes::Bytes{0x71, 0xE1, 0x00},
         bytes::Bytes{0x76}};
 
-    const auto outcome = harness.Run(DestructiveStep(CommandId::kUploadRoutine, {"write-redirect"}));
+    const auto outcome = harness.Run(DestructiveStep(CommandId::kUploadRoutine, {"write-top"}));
 
     ASSERT_TRUE(outcome.ok) << outcome.error_detail;
     EXPECT_THAT(harness.session.requests.at(0),
@@ -504,7 +554,7 @@ TEST(BenchCommands, UploadRoutineFromFileSendsTheFilesBytesInsteadOfTheBakedArra
                                bytes::Bytes{0x71, 0xE1, 0x00}};
 
     const auto outcome =
-        harness.Run(DestructiveStep(CommandId::kUploadRoutine, {"erase-redirect", "--from", "custom_erase.bin"}));
+        harness.Run(DestructiveStep(CommandId::kUploadRoutine, {"erase-combined", "--from", "custom_erase.bin"}));
 
     ASSERT_TRUE(outcome.ok) << outcome.error_detail;
     EXPECT_THAT(harness.session.requests.at(0),
@@ -519,7 +569,7 @@ TEST(BenchCommands, UploadRoutineFromFilePropagatesAMissingFileError)
     Harness harness;
 
     const auto outcome =
-        harness.Run(DestructiveStep(CommandId::kUploadRoutine, {"erase-redirect", "--from", "absent.bin"}));
+        harness.Run(DestructiveStep(CommandId::kUploadRoutine, {"erase-combined", "--from", "absent.bin"}));
 
     ASSERT_FALSE(outcome.ok);
     EXPECT_EQ(outcome.error_kind, ErrorKind::kInvalidConfig);
@@ -544,7 +594,7 @@ TEST(BenchCommands, UploadRoutineRejectsATypoedFromFlag)
     harness.files.contents["custom.bin"] = bytes::Bytes{0x99};
 
     const auto outcome =
-        harness.Run(DestructiveStep(CommandId::kUploadRoutine, {"erase-redirect", "--form", "custom.bin"}));
+        harness.Run(DestructiveStep(CommandId::kUploadRoutine, {"erase-combined", "--form", "custom.bin"}));
 
     ASSERT_FALSE(outcome.ok);
     EXPECT_EQ(outcome.error_kind, ErrorKind::kInvalidConfig);
@@ -556,7 +606,7 @@ TEST(BenchCommands, UploadRoutineRejectsAFromValueWithoutTheFlag)
     Harness harness;
     harness.files.contents["custom.bin"] = bytes::Bytes{0x99};
 
-    const auto outcome = harness.Run(DestructiveStep(CommandId::kUploadRoutine, {"erase-redirect", "custom.bin"}));
+    const auto outcome = harness.Run(DestructiveStep(CommandId::kUploadRoutine, {"erase-combined", "custom.bin"}));
 
     ASSERT_FALSE(outcome.ok);
     EXPECT_EQ(outcome.error_kind, ErrorKind::kInvalidConfig);

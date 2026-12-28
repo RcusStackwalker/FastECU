@@ -20,7 +20,7 @@ constexpr std::array kCommands = {
     CommandSpec{CommandId::kSendRaw, "send-raw", true, 1, kUnbounded},
     CommandSpec{CommandId::kUnlock, "unlock", true, 0, 0},
     CommandSpec{CommandId::kErase, "erase", true, 0, 0},
-    CommandSpec{CommandId::kDownload, "download", true, 2, 2},
+    CommandSpec{CommandId::kDownload, "download", true, 2, 3},            // address, path, plus optional --sum-only
     CommandSpec{CommandId::kUploadRoutine, "upload-routine", true, 1, 3}, // routine name, plus optional --from <path>
 };
 

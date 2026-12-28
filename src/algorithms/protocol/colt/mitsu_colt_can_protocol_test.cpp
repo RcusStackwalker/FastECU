@@ -48,6 +48,20 @@ TEST(TestMitsuColtCanProtocol, routine_check_crc_selects_flash_vs_memory)
     EXPECT_THAT(BuildRoutineCheckCrc(0x805568),
                 test_bytes::BytesEq(BytesFromHex("31E101"))); // >= 0x800000 -> memory (1)
 }
+TEST(TestMitsuColtCanProtocol, routine_check_block_sum_frame_uses_the_selector_without_the_integrity_check)
+{
+    static_assert(std::same_as<decltype(BuildRoutineCheckBlockSum()), std::array<bytes::Byte, 3>>);
+    EXPECT_THAT(BuildRoutineCheckBlockSum(), test_bytes::BytesEq(BytesFromHex("31E101")));
+}
+TEST(TestMitsuColtCanProtocol, single_erase_helpers_carry_the_checksums_the_bootloader_requires)
+{
+    // The bootloader sums each RAM slot and compares it with a ROM constant
+    // (colt_commented.S 0x5bd4 and 0x5c54, constants at 0xa48).
+    EXPECT_EQ(Checksum(kEraseCombinedRoutine), Checksum(kErasePageRoutine));
+    EXPECT_EQ(Checksum(kWriteTopRoutine), Checksum(kWritePageRoutine));
+    EXPECT_EQ(Checksum(kEraseCombinedRoutine), 0x4486);
+    EXPECT_EQ(Checksum(kWriteTopRoutine), 0x4C41);
+}
 TEST(TestMitsuColtCanProtocol, routine_erase_frame_is_two_bytes_no_selector)
 {
     static_assert(std::same_as<decltype(BuildRoutineErase()), std::array<bytes::Byte, 2>>);

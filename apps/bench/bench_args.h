@@ -33,6 +33,8 @@ struct GlobalOptions
     bool script_stdin = false;
     // Prints derived throughput figures alongside each outcome.
     bool stats = false;
+    // Writes every request and reply, timestamped, to this file.
+    std::string trace_path;
 };
 
 // An option that applies to the whole invocation rather than to one step.

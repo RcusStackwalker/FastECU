@@ -318,7 +318,7 @@ TEST(BenchDriver, EraseHelperFromOverrideDoesNotQualifyForErase)
     Harness harness;
     harness.files.contents["custom.bin"] = {0xAA};
 
-    const int code = harness.Run({"upload-routine", "erase-redirect", "--from", "custom.bin", "--destructive", ":",
+    const int code = harness.Run({"upload-routine", "erase-combined", "--from", "custom.bin", "--destructive", ":",
                                   "unlock", "--destructive", ":", "erase", "--destructive"});
 
     EXPECT_EQ(code, ExitCodeFor(ErrorKind::kInvalidConfig));
@@ -426,7 +426,7 @@ TEST(BenchDriver, FailedEraseHelperUploadPreventsEraseUnderKeepGoing)
     Harness harness;
     harness.session.replies = {Fail(ErrorKind::kBadResponse, "helper upload failed"), bytes::Bytes{0x7B, 0x00}};
 
-    const int code = harness.Run({"--keep-going", "upload-routine", "erase-redirect", "--destructive", ":", "unlock",
+    const int code = harness.Run({"--keep-going", "upload-routine", "erase-combined", "--destructive", ":", "unlock",
                                   "--destructive", ":", "erase", "--destructive"});
 
     EXPECT_EQ(code, ExitCodeFor(ErrorKind::kBadResponse));
@@ -475,7 +475,7 @@ TEST(BenchDriver, ReadOnlyStepsPreserveTheExactEraseSequence)
     harness.session.replies.push_back(bytes::Bytes{0x63, 0xBB});
     harness.session.replies.push_back(bytes::Bytes{0x71, 0xE0, 0x00});
 
-    const int code = harness.Run({"upload-routine", "erase-redirect", "--destructive", ":", "read", "0x200", "1", ":",
+    const int code = harness.Run({"upload-routine", "erase-combined", "--destructive", ":", "read", "0x200", "1", ":",
                                   "unlock", "--destructive", ":", "read", "0x201", "1", ":", "erase", "--destructive"});
 
     EXPECT_EQ(code, 0);
@@ -490,7 +490,7 @@ TEST(BenchDriver, ScriptLinesShareOneSessionAndErasePrerequisiteState)
     harness.session.replies.push_back(bytes::Bytes{0x7B, 0x00});
     harness.session.replies.push_back(bytes::Bytes{0x71, 0xE0, 0x00});
 
-    const int code = harness.Run({"--script", "-"}, "upload-routine erase-redirect --destructive\n"
+    const int code = harness.Run({"--script", "-"}, "upload-routine erase-combined --destructive\n"
                                                     "unlock --destructive\n"
                                                     "erase --destructive\n");
 
