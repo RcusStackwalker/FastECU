@@ -26,24 +26,36 @@ picker; its SHA-256 in the emulator's Downloads folder was
 ## Phone with a USB-C OTG adapter
 
 Record the phone model, Android version, app commit and date with every result.
-Install the debug APK: `adb install app-debug.apk`.
+Install the APK with `adb install`: the debug APK, except where a row names the
+release APK.
 
 | Run | Expected | Result |
 | --- | --- | --- |
 | Connect the OpenPort, press "Allow access", deny | Stays "needs your permission"; reading is not offered | **Passed 2026-12-28** |
 | Press "Allow access" again, allow | "Ready" | **Passed 2026-12-28** |
 | 512 KiB read, screen locked for at least 5 minutes of it | Completes; SHA-256 equals the stock ROM's | **Passed 2026-12-28** |
-| 384 KiB read | Equals the first 384 KiB of the 512 KiB file | Not run |
+| 384 KiB read | Equals the first 384 KiB of the 512 KiB file | **Passed 2026-12-29**, about 5 minutes |
 | Unplug the adapter during a read | "The adapter was disconnected" within 2 seconds | **Passed 2026-12-28**; the time was not measured |
 | Reconnect, allow access, read 512 KiB | Completes; same SHA-256, without power-cycling the ECU | **Passed 2026-12-28** without a power cycle; the SHA-256 of this read was not reported separately |
-| 512 KiB read with the release APK, signed locally, on Android 14 or newer | Completes; same SHA-256. Only a release build proves that the USB permission alone lets the service start | Not run |
-| Cancel during a read, then read 512 KiB | "The read was cancelled", then completes with the same SHA-256 | Cancelling worked and later reads ran; no full read was reported directly after the cancel |
+| 512 KiB read with the release APK, signed locally, on Android 14 or newer | Completes; same SHA-256. Only a release build proves that the USB permission alone lets the service start | **Passed 2026-12-29**, just under 7 minutes |
+| Cancel during a read, then read 512 KiB | "The read was cancelled", then completes with the same SHA-256 | **Passed 2026-12-29** without a power cycle in between |
 
-Results reported by the maintainer: Samsung Galaxy Z Flip 3 (SM-F711U1), Android 15,
+Results of 2026-12-28, reported by the maintainer: Samsung Galaxy Z Flip 3 (SM-F711U1), Android 15,
 debug APK of app commit `6b83e6fa`, spare 47110032 ECU, a USB-C cable and a USB-C to
 mini-USB adapter. The first read's SHA-256 was the stock ROM's, and saving it from
 the app ended with "Saved".
 
-Not recorded: whether Android asks for access again after a completed read.
+Results of 2026-12-29: the same phone and ECU, release APK of app commit `6709b204`,
+driven with `adb` over Wi-Fi.
 
-Step 3 of the design has passed only when every row of this table has.
+- One read was cancelled about 24 seconds in. The full read started 33 seconds later
+  and is the run for both the cancel row and the release APK row.
+- Both files were saved from the app and hashed in the phone's Downloads folder. The
+  512 KiB file has the stock ROM's SHA-256. The 384 KiB file has
+  `0fe8b9ca9eef6b3b41526cef69d0efd45156f4188522ebd52e5cfe92f5c74a5b`, the SHA-256 of
+  the first 384 KiB of the stock ROM.
+- After each completed read the adapter was "Ready" again without a new request for
+  access.
+
+Every row of this table has passed, with the gaps noted in it, and so has step 3 of the
+design.
