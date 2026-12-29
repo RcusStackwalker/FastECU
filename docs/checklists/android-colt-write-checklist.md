@@ -41,12 +41,33 @@ Record the phone model, Android version, app commit and date with every result.
 
 | Run | Expected | Result |
 | --- | --- | --- |
-| Write the test image with the release APK, signed locally, screen locked during the write | "The ROM was written."; the desktop read is identical | Not run |
-| Unplug the adapter about 20 seconds into a write | The app says that the ECU needs a write | Not run |
-| Ignition off for 10 seconds, on, "Write again" | "The ROM was written."; the desktop read is identical | Not run |
-| "Force stop" the app in Android's settings during a write, then open it | The app says that the ECU needs a write and offers the same ROM | Not run |
-| Ignition off for 10 seconds, on, "Write again" | "The ROM was written."; the desktop read is identical | Not run |
-| Write the stock ROM back | The desktop read has the stock ROM's SHA-256; the ROM runs after a power cycle | Not run |
+| Write the test image with the release APK, signed locally, screen locked during the write | "The ROM was written."; the desktop read is identical | **Passed 2026-12-29** |
+| Unplug the adapter about 20 seconds into a write | The app says that the ECU needs a write | **Passed 2026-12-29** |
+| Ignition off for 10 seconds, on, "Write again" | "The ROM was written."; the desktop read is identical | **Passed 2026-12-29** |
+| "Force stop" the app in Android's settings during a write, then open it | The app says that the ECU needs a write and offers the same ROM | **Passed 2026-12-29** |
+| Ignition off for 10 seconds, on, "Write again" | "The ROM was written."; the desktop read is identical | **Passed 2026-12-29** |
+| Write the stock ROM back | The desktop read has the stock ROM's SHA-256; the ROM runs after a power cycle | **Passed 2026-12-29** |
 
-Step 4 of the design has passed only when every row of both tables has. No row covers
+The runs used a Samsung Galaxy Z Flip 3 (SM-F711U1), Android 15, a release APK of app
+commit `6709b204`, the spare 47110032 ECU, a USB-C cable and a USB-C to mini-USB adapter.
+
+- The maintainer did the first write by hand and reported its result and the locked
+  screen. The later runs were driven with `adb` over Wi-Fi, with the adapter and the
+  ignition handled by hand.
+- The unplug run and its recovery used the stock ROM, so that its desktop read differs
+  from the one before. The other interrupted run used the test image.
+- The adapter was unplugged about 22 seconds into the write. `adb shell am force-stop`
+  replaced the button in Android's settings, 19 seconds into the write. Both times the
+  app was writing flash.
+- The three writes driven with `adb` took 48 to 50 seconds each.
+- Full desktop reads after the four completed writes: test image, stock, test image,
+  stock, each with the SHA-256 given above.
+- Before its first power cycle after the first write, the ECU did not answer the
+  desktop tool. After the power cycle it did.
+- After the last power cycle the ECU answered OBD requests `01 00` and `01 0c`, which
+  it refuses in the programming session. Send them with `--no-connect`; otherwise the
+  bench tool enters that session first.
+- Not checked: supply voltage, or how the ROM runs beyond those two answers.
+
+Every row of both tables has passed, and so has step 4 of the design. No row covers
 a 384 KiB write, another phone, or an ECU in a vehicle.
